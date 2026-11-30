@@ -1,0 +1,25 @@
+[package]
+name = "nexus-api"
+description = "OpenAI-compatible proxy, session guard and engine control API"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+nexus-core = { workspace = true }
+nexus-engine = { workspace = true }
+nexus-download = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+reqwest = { workspace = true }
+axum = { workspace = true }
+tower-http = { workspace = true }
+futures-util = { workspace = true }
+bytes = { workspace = true }
+rusqlite = { workspace = true }
+tracing = { workspace = true }

@@ -1,0 +1,40 @@
+# Rust
+/target/
+**/target/
+*.rs.bk
+*.pdb
+*.ilk
+
+# Frontend
+node_modules/
+dist/
+apps/desktop/dist/
+apps/desktop/src-tauri/gen/schemas/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+bench/results/*.json
+
+# Models / runtime state (never commit weights)
+*.gguf
+*.part
+models/
+.nexus/
+*.db
+*.db-wal
+*.db-shm
+
+# Local config & secrets
+.env
+.env.*
+!.env.example
+*.log
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
