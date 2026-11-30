@@ -175,7 +175,9 @@ impl ModelSpec {
     }
 
     pub fn recommended_for(&self, tier: &str) -> bool {
-        self.recommended_for.iter().any(|t| t.eq_ignore_ascii_case(tier))
+        self.recommended_for
+            .iter()
+            .any(|t| t.eq_ignore_ascii_case(tier))
     }
 
     /// The quant this model should use on a tier, if the catalog pins one.
@@ -241,8 +243,7 @@ impl Catalog {
 
     pub fn load(path: &Path) -> Result<Self> {
         let raw = std::fs::read_to_string(path).map_err(|e| Error::io(path, e))?;
-        let cat: Catalog =
-            serde_json::from_str(&raw).map_err(|e| Error::json(path, e))?;
+        let cat: Catalog = serde_json::from_str(&raw).map_err(|e| Error::json(path, e))?;
         cat.verify()?;
         Ok(cat)
     }
@@ -271,7 +272,9 @@ impl Catalog {
     }
 
     pub fn draft(&self, id: &str) -> Option<&DraftSpec> {
-        self.draft_models.iter().find(|d| d.id.eq_ignore_ascii_case(id))
+        self.draft_models
+            .iter()
+            .find(|d| d.id.eq_ignore_ascii_case(id))
     }
 
     /// Structural invariants. Everything the planner assumes is checked here, so a
@@ -283,7 +286,10 @@ impl Catalog {
         let mut ids = std::collections::HashSet::new();
         for m in &self.models {
             if !ids.insert(m.id.to_lowercase()) {
-                return Err(Error::InvalidCatalog(format!("duplicate model id '{}'", m.id)));
+                return Err(Error::InvalidCatalog(format!(
+                    "duplicate model id '{}'",
+                    m.id
+                )));
             }
             if !m.hf_repo.contains('/') {
                 return Err(Error::InvalidCatalog(format!(
@@ -298,7 +304,10 @@ impl Catalog {
                 )));
             }
             if m.active_params_b <= 0.0 || m.total_params_b <= 0.0 {
-                return Err(Error::InvalidCatalog(format!("{}: params must be > 0", m.id)));
+                return Err(Error::InvalidCatalog(format!(
+                    "{}: params must be > 0",
+                    m.id
+                )));
             }
             if m.active_params_b > m.total_params_b + 0.5 {
                 return Err(Error::InvalidCatalog(format!(
@@ -345,7 +354,10 @@ impl Catalog {
             }
             for (tier, quant) in &m.tier_variant {
                 tier.parse::<Tier>().map_err(|_| {
-                    Error::InvalidCatalog(format!("{}: tier_variant key '{tier}' is not T0..T3", m.id))
+                    Error::InvalidCatalog(format!(
+                        "{}: tier_variant key '{tier}' is not T0..T3",
+                        m.id
+                    ))
                 })?;
                 if m.variant(quant).is_none() {
                     return Err(Error::InvalidCatalog(format!(
@@ -363,7 +375,10 @@ impl Catalog {
                 }
             }
             if m.floor.is_empty() {
-                return Err(Error::InvalidCatalog(format!("{}: empty floor table", m.id)));
+                return Err(Error::InvalidCatalog(format!(
+                    "{}: empty floor table",
+                    m.id
+                )));
             }
             let mut prev: Option<(u32, Floor)> = None;
             for (ctx, floor) in &m.floor {
@@ -409,8 +424,14 @@ mod tests {
     #[test]
     fn embedded_catalog_is_valid() {
         let cat = Catalog::embedded().expect("embedded catalog must validate");
-        assert!(cat.models.len() >= 5, "catalog should carry the five headline models");
-        assert!(cat.draft("qwen3-0.6b").is_some(), "draft model is required for speculation");
+        assert!(
+            cat.models.len() >= 5,
+            "catalog should carry the five headline models"
+        );
+        assert!(
+            cat.draft("qwen3-0.6b").is_some(),
+            "draft model is required for speculation"
+        );
     }
 
     #[test]
@@ -453,7 +474,11 @@ mod tests {
     #[test]
     fn rejects_catalog_with_shrinking_floors() {
         let mut cat = Catalog::embedded().unwrap();
-        let m = cat.models.iter_mut().find(|m| m.id == "gpt-oss-20b").unwrap();
+        let m = cat
+            .models
+            .iter_mut()
+            .find(|m| m.id == "gpt-oss-20b")
+            .unwrap();
         let f = m.floor.get_mut(&32_768).unwrap();
         f.vram_mb = 1;
         assert!(cat.verify().is_err());

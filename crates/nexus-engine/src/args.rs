@@ -176,18 +176,33 @@ mod tests {
             port: 11436,
         });
         let joined = format_args(&args);
-        assert!(joined.contains("-ctk q8_0"), "KV quant must be on: {joined}");
+        assert!(
+            joined.contains("-ctk q8_0"),
+            "KV quant must be on: {joined}"
+        );
         assert!(joined.contains("-ctv q8_0"), "{joined}");
         assert!(joined.contains("-fa on"), "{joined}");
         assert!(joined.contains("--ctx-size 65536"), "{joined}");
-        assert!(joined.contains(&format!("-ngl {}", plan.n_gpu_layers)), "{joined}");
-        assert!(joined.contains(&format!("-ncmoe {}", plan.n_cpu_moe)), "{joined}");
+        assert!(
+            joined.contains(&format!("-ngl {}", plan.n_gpu_layers)),
+            "{joined}"
+        );
+        assert!(
+            joined.contains(&format!("-ncmoe {}", plan.n_cpu_moe)),
+            "{joined}"
+        );
         assert!(joined.contains("--cache-reuse 256"), "{joined}");
         assert!(joined.contains("--jinja"), "{joined}");
         assert!(joined.contains("--mmap"), "{joined}");
-        assert!(joined.contains("--host 127.0.0.1"), "engine must stay on loopback");
+        assert!(
+            joined.contains("--host 127.0.0.1"),
+            "engine must stay on loopback"
+        );
         assert!(!joined.contains("--model-draft"), "speculation is opt-in");
-        assert!(!joined.contains("--direct-io"), "no streaming for a resident model");
+        assert!(
+            !joined.contains("--direct-io"),
+            "no streaming for a resident model"
+        );
     }
 
     #[test]
@@ -271,7 +286,8 @@ mod tests {
     #[test]
     fn t3_fully_offloads_layers() {
         let cat = Catalog::embedded().unwrap();
-        let hw = HardwareInfo::synthetic(Tier::T3, 24_576, 65_536, "RTX 4090", 60.0, DiskKind::Nvme);
+        let hw =
+            HardwareInfo::synthetic(Tier::T3, 24_576, 65_536, "RTX 4090", 60.0, DiskKind::Nvme);
         let plan = plan(&hw, &cat, &PlanRequest::new("gpt-oss-20b", 65_536)).unwrap();
         assert_eq!(plan.n_gpu_layers, 24);
         assert!(plan.n_cpu_moe < 24);

@@ -78,8 +78,7 @@ impl Manifest {
         let path = models_dir.join(MANIFEST_FILE);
         let raw = serde_json::to_string_pretty(self)
             .map_err(|e| DownloadError::Other(format!("manifest is not serializable: {e}")))?;
-        std::fs::write(&path, raw)
-            .map_err(|e| DownloadError::io(path.display().to_string(), e))
+        std::fs::write(&path, raw).map_err(|e| DownloadError::io(path.display().to_string(), e))
     }
 
     pub fn upsert(&mut self, entry: ManifestEntry) {
@@ -100,9 +99,9 @@ impl Manifest {
     }
 
     pub fn find(&self, model_id: &str, quant: &str) -> Option<&ManifestEntry> {
-        self.entries
-            .iter()
-            .find(|e| e.model_id.eq_ignore_ascii_case(model_id) && e.quant.eq_ignore_ascii_case(quant))
+        self.entries.iter().find(|e| {
+            e.model_id.eq_ignore_ascii_case(model_id) && e.quant.eq_ignore_ascii_case(quant)
+        })
     }
 
     pub fn for_model(&self, model_id: &str) -> Vec<&ManifestEntry> {

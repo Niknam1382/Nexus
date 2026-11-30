@@ -14,12 +14,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tower_http::cors::{Any, CorsLayer};
 
+use nexus_core::config::NexusConfig;
 use nexus_core::plan::{plan as plan_model, PlanRequest};
 use nexus_engine::EngineStatus;
 
 use crate::error::{ApiError, ApiResult};
 use crate::proxy;
-use crate::state::AppState;
+use crate::state::{AppState, LaunchOverrides};
 
 pub fn router(state: AppState) -> Router {
     Router::new()
@@ -35,16 +36,14 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/engine/restart", post(engine_restart))
         .route("/v1/engine/stop", post(engine_stop))
         .route("/v1/session", get(sessions))
-        .route(
-            "/v1/session/{id}",
-            get(session_get).delete(session_delete),
-        )
+        .route("/v1/session/{id}", get(session_get).delete(session_delete))
         .route("/v1/session/{id}/resume", post(session_resume))
         .route("/v1/models/local", get(local_models))
         .route("/v1/models/download", post(download))
         .route("/v1/models/downloads", get(downloads))
         .route("/v1/models/import", post(import))
         .route("/v1/system", get(system_info))
+        .route("/v1/config", post(save_config))
         .layer(middleware::from_fn_with_state(state.clone(), auth))
         .layer(
             CorsLayer::new()
@@ -59,11 +58,7 @@ pub fn router(state: AppState) -> Router {
 // Auth
 // ---------------------------------------------------------------------------
 
-async fn auth(
-    State(state): State<AppState>,
-    req: Request,
-    next: Next,
-) -> Response {
+async fn auth(State(state): State<AppState>, req: Request, next: Next) -> Response {
     if req.method() == Method::OPTIONS || req.uri().path() == "/health" {
         return next.run(req).await;
     }
@@ -154,6 +149,69 @@ async fn system_info(State(state): State<AppState>) -> Json<Value> {
         },
         "base_url": format!("http://127.0.0.1:{}/v1", state.cfg.port),
     }))
+}
+
+/// The only settings the UI may write. Everything else in `NexusConfig` stays
+/// under the user's direct control: a settings panel must not be able to repoint
+/// the models directory or the bind address by accident.
+const WRITABLE_CONFIG_KEYS: [&str; 9] = [
+    "threads",
+    "context",
+    "kv",
+    "speculative",
+    "pinning",
+    "flash_attention",
+    "cache_reuse",
+    "batch_size",
+    "ubatch_size",
+];
+
+/// Persist a subset of `NexusConfig` to `config.json`.
+///
+/// The running process keeps its in-memory config, so the response says
+/// `restart_required` and the UI tells the user to relaunch.
+async fn save_config(
+    State(state): State<AppState>,
+    Json(patch): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let patch = patch
+        .as_object()
+        .ok_or_else(|| ApiError::BadRequest("expected a JSON object of settings".into()))?;
+
+    // Round-trip through JSON so serde validates types exactly like a config file.
+    let mut merged = serde_json::to_value(&*state.cfg)
+        .map_err(|e| ApiError::Internal(format!("config is not serializable: {e}")))?;
+    let obj = merged
+        .as_object_mut()
+        .ok_or_else(|| ApiError::Internal("config is not a JSON object".into()))?;
+
+    let mut applied = Vec::new();
+    for (key, value) in patch {
+        if WRITABLE_CONFIG_KEYS.contains(&key.as_str()) {
+            obj.insert(key.clone(), value.clone());
+            applied.push(key.clone());
+        }
+    }
+    if applied.is_empty() {
+        return Err(ApiError::BadRequest(format!(
+            "no writable keys in request; allowed: {}",
+            WRITABLE_CONFIG_KEYS.join(", ")
+        )));
+    }
+
+    let next: NexusConfig = serde_json::from_value(merged)
+        .map_err(|e| ApiError::BadRequest(format!("invalid setting: {e}")))?;
+    next.validate()
+        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    let path = nexus_core::paths::config_path();
+    next.save_to(&path)
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+
+    Ok(Json(json!({
+        "saved": applied,
+        "path": path,
+        "restart_required": true,
+    })))
 }
 
 async fn hardware(State(state): State<AppState>) -> Json<Value> {
@@ -247,14 +305,19 @@ struct PlanBody {
     kv: Option<nexus_core::catalog::KvType>,
     #[serde(default)]
     speculative: Option<bool>,
+    #[serde(default)]
+    pinning: Option<nexus_core::config::PinningAggressiveness>,
 }
 
-async fn plan_handler(State(state): State<AppState>, Json(body): Json<PlanBody>) -> ApiResult<Json<Value>> {
+async fn plan_handler(
+    State(state): State<AppState>,
+    Json(body): Json<PlanBody>,
+) -> ApiResult<Json<Value>> {
     let mut req = PlanRequest::new(body.model_id.clone(), body.ctx.unwrap_or(state.cfg.context));
     req.variant = body.variant;
     req.kv = body.kv.unwrap_or(state.cfg.kv);
     req.speculative = body.speculative.unwrap_or(state.cfg.speculative);
-    req.pinning = state.cfg.pinning;
+    req.pinning = body.pinning.unwrap_or(state.cfg.pinning);
     req.reserve_os_mb = state.cfg.reserve_os_mb;
     req.vram_reserve_mb = state.cfg.vram_reserve_mb;
     let plan = plan_model(&state.hw, &state.catalog, &req)?;
@@ -282,10 +345,31 @@ struct LoadBody {
     quant: Option<String>,
     #[serde(default)]
     ctx: Option<u32>,
+    /// Settings-panel overrides, applied to this launch only (not persisted).
+    #[serde(default)]
+    kv: Option<nexus_core::catalog::KvType>,
+    #[serde(default)]
+    speculative: Option<bool>,
+    #[serde(default)]
+    pinning: Option<nexus_core::config::PinningAggressiveness>,
 }
 
-async fn engine_load(State(state): State<AppState>, Json(body): Json<LoadBody>) -> ApiResult<Json<Value>> {
-    let spec = state.prepare_launch(&body.model_id, body.quant, body.ctx).await?;
+async fn engine_load(
+    State(state): State<AppState>,
+    Json(body): Json<LoadBody>,
+) -> ApiResult<Json<Value>> {
+    let spec = state
+        .prepare_launch(
+            &body.model_id,
+            LaunchOverrides {
+                quant: body.quant,
+                ctx: body.ctx,
+                kv: body.kv,
+                speculative: body.speculative,
+                pinning: body.pinning,
+            },
+        )
+        .await?;
     let summary = json!({
         "model_id": spec.model.id,
         "quant": spec.plan.quant,
@@ -359,9 +443,7 @@ async fn session_resume(
 ) -> ApiResult<Json<Value>> {
     let messages = state.sessions.replay(&id, state.cfg.session_messages)?;
     if messages.is_empty() {
-        return Err(ApiError::NotFound(format!(
-            "no session '{id}' to resume"
-        )));
+        return Err(ApiError::NotFound(format!("no session '{id}' to resume")));
     }
     let engine = state.supervisor.status().await;
     Ok(Json(json!({
@@ -449,7 +531,10 @@ struct ImportBody {
     hash: bool,
 }
 
-async fn import(State(state): State<AppState>, Json(body): Json<ImportBody>) -> ApiResult<Json<Value>> {
+async fn import(
+    State(state): State<AppState>,
+    Json(body): Json<ImportBody>,
+) -> ApiResult<Json<Value>> {
     let store = state.store.clone();
     let catalog = state.catalog.clone();
     let src = std::path::PathBuf::from(&body.path);

@@ -111,7 +111,8 @@ impl EngineProcess {
             source,
         })?;
         let pid = child.id().unwrap_or(0);
-        let log: Arc<Mutex<VecDeque<String>>> = Arc::new(Mutex::new(VecDeque::with_capacity(LOG_RING)));
+        let log: Arc<Mutex<VecDeque<String>>> =
+            Arc::new(Mutex::new(VecDeque::with_capacity(LOG_RING)));
 
         if let Some(stdout) = child.stdout.take() {
             spawn_log_reader(stdout, log.clone(), log_path.map(Path::to_path_buf));
@@ -141,12 +142,7 @@ impl EngineProcess {
 
     pub fn log_tail(&self, n: usize) -> Vec<String> {
         let ring = self.log.lock().expect("log ring poisoned");
-        ring.iter()
-            .rev()
-            .take(n)
-            .rev()
-            .cloned()
-            .collect::<Vec<_>>()
+        ring.iter().rev().take(n).rev().cloned().collect::<Vec<_>>()
     }
 
     pub fn looks_like_oom(&self) -> Option<String> {
@@ -207,7 +203,10 @@ impl EngineProcess {
             .await
             .is_err()
         {
-            tracing::warn!(pid = self.pid, "llama-server did not exit after SIGKILL window");
+            tracing::warn!(
+                pid = self.pid,
+                "llama-server did not exit after SIGKILL window"
+            );
         }
     }
 }
@@ -361,7 +360,9 @@ mod tests {
 
     #[test]
     fn oom_markers_cover_real_world_messages() {
-        assert!(oom_marker("ggml_backend_cuda_buffer_type_alloc_buffer: allocating 4096 MiB failed"));
+        assert!(oom_marker(
+            "ggml_backend_cuda_buffer_type_alloc_buffer: allocating 4096 MiB failed"
+        ));
         assert!(oom_marker("CUDA error: out of memory"));
         assert!(oom_marker("llama_model_load: insufficient memory"));
         assert!(!oom_marker("llama_model_loader: loaded meta data"));
@@ -371,7 +372,11 @@ mod tests {
     fn explicit_binary_path_is_used() {
         let dir = std::env::temp_dir().join(format!("nexus-bin-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let name = if cfg!(windows) { "llama-server.exe" } else { "llama-server" };
+        let name = if cfg!(windows) {
+            "llama-server.exe"
+        } else {
+            "llama-server"
+        };
         let path = dir.join(name);
         std::fs::write(&path, b"#!/bin/sh\nexit 0\n").unwrap();
         let resolved = resolve_binary(Some(&path)).unwrap();

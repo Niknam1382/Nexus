@@ -30,9 +30,11 @@ async fn start(api_key: Option<&str>) -> TestApp {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
 
-    let mut cfg = NexusConfig::default();
-    cfg.api_key = api_key.map(str::to_string);
-    cfg.models_dir = dir.join("models");
+    let cfg = NexusConfig {
+        api_key: api_key.map(str::to_string),
+        models_dir: dir.join("models"),
+        ..Default::default()
+    };
     let cfg = Arc::new(cfg);
     let hw = Arc::new(HardwareInfo::reference_t0());
     let catalog = Arc::new(Catalog::embedded().unwrap());
@@ -144,9 +146,14 @@ async fn chat_returns_503_when_the_engine_is_not_ready() {
 async fn api_key_gates_everything_but_health() {
     let app = start(Some("s3cret")).await;
     let (health_status, _) = get(&app, "/health").await;
-    assert_eq!(health_status, 200, "health must stay open for the supervisor");
+    assert_eq!(
+        health_status, 200,
+        "health must stay open for the supervisor"
+    );
 
-    let unauthorised = reqwest::get(format!("{}/v1/models", app.base)).await.unwrap();
+    let unauthorised = reqwest::get(format!("{}/v1/models", app.base))
+        .await
+        .unwrap();
     assert_eq!(unauthorised.status(), 401);
 
     let authorised = reqwest::Client::new()

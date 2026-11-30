@@ -1,0 +1,30 @@
+[package]
+name = "nexus-desktop"
+version = "0.1.0"
+description = "Nexus desktop shell — Tauri 2 window around the local orchestrator"
+authors = ["The Nexus Authors"]
+edition = "2021"
+rust-version = "1.82"
+license = "Apache-2.0"
+repository = "https://github.com/nexus-llm/nexus"
+
+# Deliberately its own workspace: Tauri pulls in GTK/WebKit, which must never
+# slow down the backend's fmt/clippy/test loop.
+[workspace]
+
+[lib]
+name = "nexus_desktop"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

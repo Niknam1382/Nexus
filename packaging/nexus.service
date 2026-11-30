@@ -1,0 +1,27 @@
+[Unit]
+Description=Nexus — local OpenAI-compatible runtime for large MoE models
+Documentation=https://github.com/nexus-llm/nexus
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Run as the logged-in user: the service needs that user's GPU access and the
+# models under ~/.nexus/models. Enable with:
+#   systemctl --user enable --now nexus.service
+ExecStart=/usr/bin/nexus serve
+Restart=on-failure
+# The supervisor inside Nexus already backs off 1/2/5/10 s per engine crash;
+# systemd is the outer net for "the whole orchestrator died".
+RestartSec=2
+Environment=NEXUS_LOG=info
+LimitNOFILE=65535
+# Expert streaming is I/O bound. Stay out of the desktop's way.
+Nice=5
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+# Leave the OS room to breathe; the planner reserves 3 GB by default.
+MemoryMax=90%
+
+[Install]
+WantedBy=default.target

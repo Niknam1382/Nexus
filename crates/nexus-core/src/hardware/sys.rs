@@ -10,7 +10,6 @@ use serde::Deserialize;
 pub(crate) struct GpuHint {
     pub name: String,
     pub vram_mb: Option<u64>,
-    pub driver: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -136,7 +135,6 @@ $gpus = @(Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty 
         .map(|name| GpuHint {
             name: name.to_string(),
             vram_mb: None,
-            driver: None,
         })
         .collect();
 
@@ -240,7 +238,6 @@ fn linux_gpu_hints() -> Vec<GpuHint> {
                     hints.push(GpuHint {
                         name: clean_pci_name(name),
                         vram_mb: None,
-                        driver: None,
                     });
                 }
             }
@@ -253,8 +250,8 @@ fn linux_gpu_hints() -> Vec<GpuHint> {
                 if !name.starts_with("card") || name.contains('-') {
                     continue;
                 }
-                let vendor = std::fs::read_to_string(entry.path().join("device/vendor"))
-                    .unwrap_or_default();
+                let vendor =
+                    std::fs::read_to_string(entry.path().join("device/vendor")).unwrap_or_default();
                 let label = match vendor.trim() {
                     "0x10de" => "NVIDIA GPU",
                     "0x1002" => "AMD GPU",
@@ -264,7 +261,6 @@ fn linux_gpu_hints() -> Vec<GpuHint> {
                 hints.push(GpuHint {
                     name: label.into(),
                     vram_mb: None,
-                    driver: None,
                 });
             }
         }
@@ -319,7 +315,6 @@ pub(crate) fn probe(warnings: &mut Vec<String>) -> SysSnapshot {
     snap.gpu_hints.push(GpuHint {
         name: snap.cpu_model.clone(),
         vram_mb: None,
-        driver: None,
     });
     snap
 }
@@ -333,6 +328,9 @@ mod tests {
         let mut warnings = Vec::new();
         let snap = probe(&mut warnings);
         assert!(snap.logical_cores >= 1, "must never report zero cores");
-        assert!(snap.ram_total_mb > 0 || cfg!(windows), "non-Windows must read RAM");
+        assert!(
+            snap.ram_total_mb > 0 || cfg!(windows),
+            "non-Windows must read RAM"
+        );
     }
 }

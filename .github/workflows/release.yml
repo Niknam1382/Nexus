@@ -1,0 +1,120 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to release (e.g. v0.1.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+            backend: target/release/nexus.exe
+            binary: nexus.exe
+          - name: linux
+            os: ubuntu-22.04
+            backend: target/release/nexus
+            binary: nexus
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux bundle dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf libssl-dev
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Run the test suite before shipping
+        run: cargo test --workspace
+
+      - name: Build the nexus backend
+        run: cargo build --release -p nexus-cli
+
+      - name: Stage the backend
+        shell: bash
+        run: |
+          mkdir -p apps/desktop/src-tauri/binaries
+          cp "${{ matrix.backend }}" "apps/desktop/src-tauri/binaries/${{ matrix.binary }}"
+
+      - name: Install frontend deps
+        working-directory: apps/desktop
+        run: npm ci
+
+      - name: Build the installers
+        working-directory: apps/desktop
+        run: npm run tauri build
+
+      - name: Collect artifacts
+        shell: bash
+        run: |
+          mkdir -p dist
+          find apps/desktop/src-tauri/target/release/bundle -type f \
+            \( -name '*.msi' -o -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' \) \
+            -exec cp {} dist/ \;
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          draft: true
+          generate_release_notes: true
+          files: artifacts/**/*
+          body: |
+            ## Nexus ${{ inputs.tag || github.ref_name }}
+
+            Local, OpenAI-compatible runtime for large MoE models on consumer laptops.
+
+            | Platform | Installer |
+            | --- | --- |
+            | Windows 10/11 | `.msi` |
+            | Linux (x86_64) | `.AppImage` or `.deb` |
+
+            The installer includes the `nexus` backend. `llama-server` is **not**
+            bundled: point Nexus at your build with `NEXUS_LLAMA_SERVER=/path/to/llama-server`
+            or install the official llama.cpp release for your platform.
+
+            Verify the throughput claims yourself:
+            `python bench/bench.py --tier T0 --model gpt-oss-20b --ctx 65536 --assert-tok-s 3.0`

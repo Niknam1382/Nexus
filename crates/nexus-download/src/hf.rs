@@ -123,10 +123,13 @@ impl HfClient {
             let split = f.path.contains("-of-");
             (split, std::cmp::Reverse(f.byte_size()))
         });
-        let file = matches.into_iter().next().ok_or_else(|| DownloadError::NoMatch {
-            repo: repo.to_string(),
-            pattern: pattern.to_string(),
-        })?;
+        let file = matches
+            .into_iter()
+            .next()
+            .ok_or_else(|| DownloadError::NoMatch {
+                repo: repo.to_string(),
+                pattern: pattern.to_string(),
+            })?;
 
         Ok(ResolvedFile {
             repo: repo.to_string(),

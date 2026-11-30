@@ -1,0 +1,80 @@
+name: Build installers
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  bundle:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows (.msi)
+            os: windows-latest
+            backend: target/release/nexus.exe
+            binary: nexus.exe
+            artifacts: |
+              apps/desktop/src-tauri/target/release/bundle/msi/*.msi
+          - name: Linux (.AppImage + .deb)
+            os: ubuntu-22.04
+            backend: target/release/nexus
+            binary: nexus
+            artifacts: |
+              apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+              apps/desktop/src-tauri/target/release/bundle/deb/*.deb
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux bundle dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf libssl-dev
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      # The desktop window is a thin shell; the real runtime is this binary and it
+      # ships as a bundle resource so the installer is self-contained.
+      - name: Build the nexus backend
+        run: cargo build --release -p nexus-cli
+
+      - name: Stage the backend next to the Tauri config
+        shell: bash
+        run: |
+          mkdir -p apps/desktop/src-tauri/binaries
+          cp "${{ matrix.backend }}" "apps/desktop/src-tauri/binaries/${{ matrix.binary }}"
+
+      - name: Install frontend deps
+        working-directory: apps/desktop
+        run: npm ci
+
+      - name: Build the installers
+        working-directory: apps/desktop
+        run: npm run tauri build
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-${{ runner.os }}
+          path: ${{ matrix.artifacts }}
+          if-no-files-found: error
+          retention-days: 14

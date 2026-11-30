@@ -165,7 +165,8 @@ fn classify(seq_read_mbps: u32, median_us: u32, rotational: Option<bool>) -> Dis
     if rotational == Some(true) {
         return DiskKind::Hdd;
     }
-    if median_us > 3_000 || (seq_read_mbps > 0 && seq_read_mbps < 180 && rotational != Some(false)) {
+    if median_us > 3_000 || (seq_read_mbps > 0 && seq_read_mbps < 180 && rotational != Some(false))
+    {
         return DiskKind::Hdd;
     }
     // Latency alone cannot separate NVMe from SATA; throughput can.
@@ -186,9 +187,7 @@ fn rotational_hint(path: &Path) -> Option<bool> {
         let mut parts = line.split_whitespace();
         let dev = parts.next()?;
         let mount = parts.next()?;
-        if canonical.starts_with(mount)
-            && best.as_ref().is_none_or(|(len, _)| mount.len() > *len)
-        {
+        if canonical.starts_with(mount) && best.as_ref().is_none_or(|(len, _)| mount.len() > *len) {
             best = Some((mount.len(), dev.to_string()));
         }
     }
@@ -196,9 +195,12 @@ fn rotational_hint(path: &Path) -> Option<bool> {
     let name = dev.rsplit('/').next()?;
     // /dev/nvme0n1p2 -> nvme0n1, /dev/sda1 -> sda
     let base: String = if name.starts_with("nvme") {
-        name.rsplit_once('p').map(|(a, _)| a.to_string()).unwrap_or_else(|| name.to_string())
+        name.rsplit_once('p')
+            .map(|(a, _)| a.to_string())
+            .unwrap_or_else(|| name.to_string())
     } else {
-        name.trim_end_matches(|c: char| c.is_ascii_digit()).to_string()
+        name.trim_end_matches(|c: char| c.is_ascii_digit())
+            .to_string()
     };
     if base.is_empty() {
         return None;

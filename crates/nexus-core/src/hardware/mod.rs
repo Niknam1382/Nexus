@@ -79,7 +79,9 @@ impl std::str::FromStr for Tier {
             "T1" => Ok(Tier::T1),
             "T2" => Ok(Tier::T2),
             "T3" => Ok(Tier::T3),
-            other => Err(crate::error::Error::Config(format!("unknown tier '{other}'"))),
+            other => Err(crate::error::Error::Config(format!(
+                "unknown tier '{other}'"
+            ))),
         }
     }
 }
@@ -211,7 +213,14 @@ impl HardwareInfo {
 
     /// The reference T0 laptop from the product brief: RTX 3050 4 GB, 16 GB RAM.
     pub fn reference_t0() -> Self {
-        HardwareInfo::synthetic(Tier::T0, 4096, 16_384, "NVIDIA GeForce RTX 3050 Laptop GPU", 32.0, DiskKind::Nvme)
+        HardwareInfo::synthetic(
+            Tier::T0,
+            4096,
+            16_384,
+            "NVIDIA GeForce RTX 3050 Laptop GPU",
+            32.0,
+            DiskKind::Nvme,
+        )
     }
 
     pub fn is_igpu(&self) -> bool {

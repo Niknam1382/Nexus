@@ -140,7 +140,8 @@ pub(crate) fn detect(hints: &[GpuHint], warnings: &mut Vec<String>) -> GpuInfo {
         return gpu;
     }
     warnings.push(
-        "no usable GPU found (no nvidia-smi, rocm-smi or Vulkan device): running CPU-only on T0".into(),
+        "no usable GPU found (no nvidia-smi, rocm-smi or Vulkan device): running CPU-only on T0"
+            .into(),
     );
     GpuInfo::unknown()
 }
@@ -194,7 +195,9 @@ fn from_rocm_smi(warnings: &mut Vec<String>) -> Option<GpuInfo> {
     let obj = value.as_object()?;
     let mut best: Option<GpuInfo> = None;
     for (_card, info) in obj {
-        let Some(fields) = info.as_object() else { continue };
+        let Some(fields) = info.as_object() else {
+            continue;
+        };
         let total_b = fields
             .iter()
             .find(|(k, _)| k.to_ascii_lowercase().contains("vram total memory"))
@@ -230,7 +233,10 @@ fn from_rocm_smi(warnings: &mut Vec<String>) -> Option<GpuInfo> {
 }
 
 fn from_vulkaninfo(warnings: &mut Vec<String>) -> Option<GpuInfo> {
-    let out = std::process::Command::new("vulkaninfo").args(["--summary"]).output().ok()?;
+    let out = std::process::Command::new("vulkaninfo")
+        .args(["--summary"])
+        .output()
+        .ok()?;
     if !out.status.success() {
         return None;
     }
@@ -427,7 +433,10 @@ mod tests {
 
     #[test]
     fn parses_vram_from_marketing_names() {
-        assert_eq!(vram_from_name("NVIDIA GeForce RTX 3050 4GB Laptop GPU"), Some(4096));
+        assert_eq!(
+            vram_from_name("NVIDIA GeForce RTX 3050 4GB Laptop GPU"),
+            Some(4096)
+        );
         assert_eq!(vram_from_name("Radeon RX 6600 8 GB"), Some(8192));
         assert_eq!(vram_from_name("Intel Iris Xe Graphics"), None);
         assert_eq!(vram_from_name("Arc A770 16GB"), Some(16384));
@@ -444,7 +453,10 @@ mod tests {
 
     #[test]
     fn bandwidth_table_hits_the_reference_laptop() {
-        assert_eq!(bandwidth_for("NVIDIA GeForce RTX 3050 Laptop GPU", Vendor::Nvidia), 224.0);
+        assert_eq!(
+            bandwidth_for("NVIDIA GeForce RTX 3050 Laptop GPU", Vendor::Nvidia),
+            224.0
+        );
         assert!(bandwidth_for("Some Unknown Card", Vendor::Other) > 0.0);
         assert_eq!(bandwidth_for("CPU only", Vendor::Unknown), 0.0);
     }

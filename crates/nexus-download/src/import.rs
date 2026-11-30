@@ -47,7 +47,7 @@ pub fn guess_model_id(filename: &str, hint: Option<&str>, cat: Option<&Catalog>)
     base = base
         .trim_matches(|c: char| c == '-' || c == '_' || c == '.' || c == ' ')
         .to_string();
-    let normalized = base.to_lowercase().replace(' ', "-").replace('_', "-");
+    let normalized = base.to_lowercase().replace([' ', '_'], "-");
     if let Some(cat) = cat {
         // Prefer a catalog id if the filename obviously names one.
         for model in &cat.models {
@@ -147,7 +147,13 @@ pub async fn import_gguf_async(
     hash: bool,
 ) -> Result<ManifestEntry> {
     tokio::task::spawn_blocking(move || {
-        import_gguf(&src, &models_dir, model_hint.as_deref(), cat.as_deref(), hash)
+        import_gguf(
+            &src,
+            &models_dir,
+            model_hint.as_deref(),
+            cat.as_deref(),
+            hash,
+        )
     })
     .await
     .map_err(|e| DownloadError::Other(format!("import task failed: {e}")))?
@@ -222,7 +228,10 @@ mod tests {
             guess_model_id("Qwen3-4B-Q4_K_M.gguf", None, Some(&cat)),
             "qwen3-4b"
         );
-        assert_eq!(guess_model_id("x.gguf", Some("custom-id"), None), "custom-id");
+        assert_eq!(
+            guess_model_id("x.gguf", Some("custom-id"), None),
+            "custom-id"
+        );
     }
 
     #[test]

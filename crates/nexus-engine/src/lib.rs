@@ -12,6 +12,4 @@ pub use args::{build_args, format_args, LaunchRequest, ENGINE_HOST};
 pub use error::{EngineError, Result};
 pub use prefetch::ExpertHeat;
 pub use process::{probe_health, resolve_binary, EngineProcess};
-pub use supervisor::{
-    degrade, EngineState, EngineStatus, Event, LaunchSpec, Supervisor,
-};
+pub use supervisor::{degrade, EngineState, EngineStatus, Event, LaunchSpec, Supervisor};

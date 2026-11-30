@@ -1,0 +1,39 @@
+<!--
+  WinSW service definition for Nexus on Windows.
+
+  Install:
+    1. Download WinSW-x64.exe and rename it to nexus-service.exe
+    2. Place it in the same folder as nexus.exe, with this file renamed
+       nexus-service.xml
+    3. nexus-service.exe install
+    4. nexus-service.exe start
+
+  The service runs as the installing user so it can see the GPU and the
+  %APPDATA%\Nexus\models cache. Running as LocalSystem loses GPU access on some
+  laptops and is not supported.
+-->
+<service>
+  <id>Nexus</id>
+  <name>Nexus local LLM runtime</name>
+  <description>OpenAI-compatible runtime on port 11435. Supervises llama-server so agent sessions survive engine crashes.</description>
+
+  <executable>%BASE%\nexus.exe</executable>
+  <arguments>serve</arguments>
+
+  <workingdirectory>%BASE%</workingdirectory>
+  <env name="NEXUS_LOG" value="info"/>
+
+  <onfailure action="restart" delay="5 sec"/>
+  <onfailure action="restart" delay="10 sec"/>
+  <resetfailure>1 hour</resetfailure>
+
+  <logpath>%BASE%\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>4</keepFiles>
+  </log>
+
+  <stoptimeout>15 sec</stoptimeout>
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+</service>

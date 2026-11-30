@@ -14,7 +14,9 @@ use nexus_core::config::{NexusConfig, PinningAggressiveness};
 use nexus_core::hardware::HardwareInfo;
 use nexus_core::plan::{plan, recommend, Plan, PlanRequest};
 use nexus_download::{DownloadState, HfClient, ModelStore};
-use nexus_engine::{build_args, format_args, resolve_binary, LaunchRequest, LaunchSpec, Supervisor};
+use nexus_engine::{
+    build_args, format_args, resolve_binary, LaunchRequest, LaunchSpec, Supervisor,
+};
 use serde_json::json;
 
 fn main() -> Result<()> {
@@ -92,10 +94,11 @@ OPTIONS
   --no-speculative
   --threads N
   --pinning conservative|balanced|aggressive
+  --simulate-t0     Plan against the reference T0 laptop instead of this machine
   --port N
   --json
 ",
-    nexus_core::VERSION
+        nexus_core::VERSION
     );
 }
 
@@ -169,6 +172,17 @@ impl Opts {
     }
 }
 
+/// Hardware for planning: the real machine, or the reference T0 laptop when
+/// `--simulate-t0` is passed. The simulation is what CI (and anyone without a GPU)
+/// uses to check the tier policy against the product's target machine.
+fn hardware_for(opts: &Opts) -> HardwareInfo {
+    if opts.has("simulate-t0") {
+        HardwareInfo::reference_t0()
+    } else {
+        HardwareInfo::detect()
+    }
+}
+
 fn model_or_exit<'a>(cat: &'a Catalog, id: &str) -> Result<&'a ModelSpec> {
     cat.get(id)
         .ok_or_else(|| anyhow::anyhow!("unknown model '{id}'. Try `nexus models`."))
@@ -182,7 +196,7 @@ fn doctor(args: &[String]) -> Result<()> {
     let opts = Opts::parse(args);
     init_logging("warn");
     let cfg = NexusConfig::load().unwrap_or_default();
-    let hw = HardwareInfo::detect();
+    let hw = hardware_for(&opts);
     let cat = Catalog::load_effective();
     let rec = recommend(&hw, &cat, cfg.context);
 
@@ -207,7 +221,10 @@ fn doctor(args: &[String]) -> Result<()> {
     }
 
     println!("Nexus {} — {}", nexus_core::VERSION, hw.os);
-    println!("CPU      {} ({} cores / {} threads)", hw.cpu_model, hw.physical_cores, hw.logical_cores);
+    println!(
+        "CPU      {} ({} cores / {} threads)",
+        hw.cpu_model, hw.physical_cores, hw.logical_cores
+    );
     println!(
         "RAM      {} total, {} available (~{} GB/s effective)",
         fmt_mb(hw.ram_total_mb),
@@ -269,7 +286,11 @@ fn doctor(args: &[String]) -> Result<()> {
         let _ = std::fs::remove_file(&probe);
         println!(
             "Direct I/O: {}",
-            if direct { "available" } else { "unavailable (buffered streaming)" }
+            if direct {
+                "available"
+            } else {
+                "unavailable (buffered streaming)"
+            }
         );
     }
     Ok(())
@@ -294,7 +315,7 @@ fn plan_cmd(args: &[String]) -> Result<()> {
         .first()
         .context("usage: nexus plan <model> [--ctx N]")?;
     let cfg = NexusConfig::load().unwrap_or_default();
-    let hw = HardwareInfo::detect();
+    let hw = hardware_for(&opts);
     let cat = Catalog::load_effective();
     let model = model_or_exit(&cat, model_id)?;
     let req = opts.request(&cfg, model);
@@ -317,7 +338,11 @@ fn print_plan(plan: &Plan) {
         plan.ctx,
         if plan.fell_back { " (fell back)" } else { "" }
     );
-    println!("  KV cache         {} ({:.1} GB per lane)", plan.kv.as_str(), plan.kv_mb as f64 / 1024.0);
+    println!(
+        "  KV cache         {} ({:.1} GB per lane)",
+        plan.kv.as_str(),
+        plan.kv_mb as f64 / 1024.0
+    );
     println!("  GPU layers       -ngl {}", plan.n_gpu_layers);
     if plan.n_moe_layers > 0 {
         println!(
@@ -347,7 +372,7 @@ fn flags_cmd(args: &[String]) -> Result<()> {
         .first()
         .context("usage: nexus flags <model> [--ctx N]")?;
     let cfg = NexusConfig::load().unwrap_or_default();
-    let hw = HardwareInfo::detect();
+    let hw = hardware_for(&opts);
     let cat = Catalog::load_effective();
     let model = model_or_exit(&cat, model_id)?;
     let plan = plan(&hw, &cat, &opts.request(&cfg, model))?;
@@ -355,7 +380,10 @@ fn flags_cmd(args: &[String]) -> Result<()> {
     let path = store
         .resolve(&model.id, &plan.quant)
         .or_else(|| store.any_for_model(&model.id))
-        .unwrap_or_else(|| cfg.models_dir.join(format!("{}-{}.gguf", model.id, plan.quant)));
+        .unwrap_or_else(|| {
+            cfg.models_dir
+                .join(format!("{}-{}.gguf", model.id, plan.quant))
+        });
     let args = build_args(&LaunchRequest {
         model,
         plan: &plan,
@@ -373,9 +401,12 @@ fn models_cmd(args: &[String]) -> Result<()> {
     let opts = Opts::parse(args);
     init_logging("warn");
     let cfg = NexusConfig::load().unwrap_or_default();
-    let hw = HardwareInfo::detect();
+    let hw = hardware_for(&opts);
     let cat = Catalog::load_effective();
-    let ctx = opts.get("ctx").and_then(|v| v.parse().ok()).unwrap_or(cfg.context);
+    let ctx = opts
+        .get("ctx")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(cfg.context);
     let rec = recommend(&hw, &cat, ctx);
     let store = ModelStore::open(&cfg.models_dir);
 
@@ -400,7 +431,11 @@ fn models_cmd(args: &[String]) -> Result<()> {
                 plan.quant,
                 plan.ctx,
                 plan.estimated_tok_s,
-                if plan.disk_streaming { "stream" } else { "resident" },
+                if plan.disk_streaming {
+                    "stream"
+                } else {
+                    "resident"
+                },
                 if local { "[downloaded]" } else { "" }
             ),
             None => println!(
@@ -434,7 +469,10 @@ async fn serve(args: &[String]) -> Result<()> {
     if let Some(threads) = opts.get("threads").and_then(|v| v.parse().ok()) {
         cfg.threads = threads;
     }
-    if let Some(p) = opts.get("pinning").and_then(|v| v.parse::<PinningAggressiveness>().ok()) {
+    if let Some(p) = opts
+        .get("pinning")
+        .and_then(|v| v.parse::<PinningAggressiveness>().ok())
+    {
         cfg.pinning = p;
     }
     if opts.has("no-speculative") {
@@ -451,7 +489,10 @@ async fn serve(args: &[String]) -> Result<()> {
     let sessions = Arc::new(nexus_api::SessionStore::open(&nexus_core::paths::db_path())?);
     let _ = sessions.purge_older_than_days(30);
 
-    let want_model = opts.get("model").map(str::to_string).or_else(|| cfg.model.clone());
+    let want_model = opts
+        .get("model")
+        .map(str::to_string)
+        .or_else(|| cfg.model.clone());
     let initial = match want_model {
         Some(id) => {
             let model = model_or_exit(&cat, &id)?;
@@ -460,14 +501,20 @@ async fn serve(args: &[String]) -> Result<()> {
                 .and_then(|v| v.parse().ok())
                 .unwrap_or_else(|| cfg.context.min(model.native_ctx));
             let mut req = PlanRequest::new(model.id.clone(), ctx);
-            req.variant = opts.get("quant").map(str::to_string).or_else(|| cfg.variant.clone());
+            req.variant = opts
+                .get("quant")
+                .map(str::to_string)
+                .or_else(|| cfg.variant.clone());
             req.kv = cfg.kv;
             req.speculative = cfg.speculative;
             req.pinning = cfg.pinning;
             req.reserve_os_mb = cfg.reserve_os_mb;
             req.vram_reserve_mb = cfg.vram_reserve_mb;
             let plan = plan(&hw, &cat, &req)?;
-            match store.resolve(&model.id, &plan.quant).or_else(|| store.any_for_model(&model.id)) {
+            match store
+                .resolve(&model.id, &plan.quant)
+                .or_else(|| store.any_for_model(&model.id))
+            {
                 Some(model_path) => {
                     print_plan(&plan);
                     Some(LaunchSpec {
@@ -633,7 +680,11 @@ async fn download_cmd(args: &[String]) -> Result<()> {
 
 async fn session_cmd(args: &[String]) -> Result<()> {
     let opts = Opts::parse(args);
-    let sub = opts.positional.first().map(String::as_str).unwrap_or("list");
+    let sub = opts
+        .positional
+        .first()
+        .map(String::as_str)
+        .unwrap_or("list");
     let path = nexus_core::paths::db_path();
     let store = nexus_api::SessionStore::open(&path)?;
     match sub {

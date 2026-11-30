@@ -168,7 +168,6 @@ pub async fn download(
     let mut last_report = Instant::now();
     let mut last_rate_at = Instant::now();
     let mut last_rate_bytes = downloaded;
-    let mut rate = 0.0f64;
     let mut since_flush = 0u64;
 
     while let Some(chunk) = stream.next().await {
@@ -195,7 +194,7 @@ pub async fn download(
         }
         if last_report.elapsed() >= PROGRESS_EVERY {
             let elapsed = last_rate_at.elapsed().as_secs_f64().max(1e-3);
-            rate = (downloaded.saturating_sub(last_rate_bytes)) as f64 / elapsed;
+            let rate = (downloaded.saturating_sub(last_rate_bytes)) as f64 / elapsed;
             last_rate_at = Instant::now();
             last_rate_bytes = downloaded;
             last_report = Instant::now();
@@ -282,8 +281,8 @@ pub fn part_path(dest: &Path) -> PathBuf {
 }
 
 pub fn sha256_file(path: &Path) -> Result<String> {
-    let mut file = std::fs::File::open(path)
-        .map_err(|e| DownloadError::io(path.display().to_string(), e))?;
+    let mut file =
+        std::fs::File::open(path).map_err(|e| DownloadError::io(path.display().to_string(), e))?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 1024 * 1024];
     loop {
@@ -407,10 +406,15 @@ mod tests {
         .expect("resume must succeed");
 
         assert_eq!(out, dest);
-        assert_eq!(std::fs::read(&dest).unwrap(), body, "resumed bytes must match");
+        assert_eq!(
+            std::fs::read(&dest).unwrap(),
+            body,
+            "resumed bytes must match"
+        );
         let reqs = seen.lock().unwrap().clone();
         assert!(
-            reqs.iter().any(|r| r.to_ascii_lowercase().contains("range: bytes=50000-")),
+            reqs.iter()
+                .any(|r| r.to_ascii_lowercase().contains("range: bytes=50000-")),
             "must ask for the remainder, saw: {reqs:?}"
         );
         assert!(!part.exists(), "part file must be renamed away");
@@ -463,11 +467,14 @@ mod tests {
             sha256: None,
         };
         let cancel = Arc::new(AtomicBool::new(false));
-        let (tx, rx) = tokio::sync::watch::channel(Progress::new("big.gguf", Some(body.len() as u64)));
+        let (tx, rx) =
+            tokio::sync::watch::channel(Progress::new("big.gguf", Some(body.len() as u64)));
         let task = {
             let cancel = cancel.clone();
             let dest = dest.clone();
-            tokio::spawn(async move { download(reqwest::Client::new(), file, dest, cancel, tx).await })
+            tokio::spawn(
+                async move { download(reqwest::Client::new(), file, dest, cancel, tx).await },
+            )
         };
         // Flip the flag as soon as bytes start arriving.
         let mut rx = rx;
@@ -486,7 +493,10 @@ mod tests {
         cancel.store(true, Ordering::Relaxed);
         let result = task.await.unwrap();
         assert!(result.is_err());
-        assert!(part_path(&dest).exists(), "partial data must survive a cancel");
+        assert!(
+            part_path(&dest).exists(),
+            "partial data must survive a cancel"
+        );
         handle.abort();
         let _ = std::fs::remove_dir_all(&dir);
     }

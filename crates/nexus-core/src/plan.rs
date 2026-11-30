@@ -38,6 +38,10 @@ const SAFETY: f64 = 1.06;
 /// upper end of the observed 0.4-0.7 band.
 const SSD_CACHE_HIT: f64 = 0.55;
 
+/// New prompt tokens modelled for TTFT. A first token is what an agent turn costs,
+/// not a full-context prefill.
+const PREFILL_PROMPT_TOKENS: f64 = 256.0;
+
 fn mib(bytes: u64) -> u64 {
     (bytes as f64 / MIB).round() as u64
 }
@@ -189,7 +193,9 @@ impl Plan {
     }
 
     pub fn has_critical(&self) -> bool {
-        self.warnings.iter().any(|w| w.severity == Severity::Critical)
+        self.warnings
+            .iter()
+            .any(|w| w.severity == Severity::Critical)
     }
 
     pub fn describe(&self) -> String {
@@ -198,7 +204,11 @@ impl Plan {
             self.model_name,
             self.quant,
             self.ctx,
-            if self.disk_streaming { "SSD streaming" } else { "resident" },
+            if self.disk_streaming {
+                "SSD streaming"
+            } else {
+                "resident"
+            },
             self.estimated_tok_s,
             self.n_gpu_layers,
             self.n_cpu_moe
@@ -544,7 +554,13 @@ fn try_place(
 
 /// Analytical throughput estimate. Deliberately simple and conservative: it models
 /// bytes moved per decoded token divided by where those bytes live.
-fn estimate(hw: &HardwareInfo, model: &ModelSpec, variant: &Variant, ctx: u32, p: &Placement) -> (f32, u32) {
+fn estimate(
+    hw: &HardwareInfo,
+    model: &ModelSpec,
+    variant: &Variant,
+    ctx: u32,
+    p: &Placement,
+) -> (f32, u32) {
     let active_bytes = model.active_params_b * 1e9 * variant.bpw / 8.0;
     let total = (p.gpu_weight_bytes + p.ram_weight_bytes + p.disk_weight_bytes).max(1) as f64;
     let gs = p.gpu_weight_bytes as f64 / total;
@@ -568,10 +584,14 @@ fn estimate(hw: &HardwareInfo, model: &ModelSpec, variant: &Variant, ctx: u32, p
     let eff = 0.44 + 0.12 * gs;
     let tok_s = (1.0 / total_s) * eff;
 
-    // Prefill is compute-bound: roughly 2.5-4x the decode rate per token on CPU
-    // hybrids, higher on a fully resident GPU model.
+    // Prefill is compute-bound. TTFT models a *short agent turn* — a few hundred new
+    // prompt tokens — plus one attention pass over the resident context. It is
+    // deliberately not "prefill the entire context": at 64K that is minutes on any
+    // CPU-hybrid machine, and prompt-cache reuse is what keeps real turns cheap.
     let prefill_tps = 45.0 + 120.0 * gs + (hw.logical_cores as f64 * 3.0);
-    let ttft_ms = ((ctx as f64 / prefill_tps) * 1000.0 + 250.0) as u32;
+    let prefill_ms = (PREFILL_PROMPT_TOKENS / prefill_tps) * 1000.0;
+    let attention_ms = (ctx as f64 / 8192.0) * 12.0;
+    let ttft_ms = (prefill_ms + attention_ms + 250.0) as u32;
 
     (tok_s as f32, ttft_ms.max(50))
 }
@@ -632,13 +652,13 @@ pub fn plan(hw: &HardwareInfo, cat: &Catalog, req: &PlanRequest) -> Result<Plan>
     for allow_stream in [false, true] {
         for ctx in candidates.iter().copied() {
             match try_place(hw, model, variant, ctx, req, allow_stream) {
-            Ok(mut placement) => {
-                let (tok_s, ttft) = estimate(hw, model, variant, ctx, &placement);
-                let mut warnings = pre.clone();
-                warnings.append(&mut placement.warnings);
+                Ok(mut placement) => {
+                    let (tok_s, ttft) = estimate(hw, model, variant, ctx, &placement);
+                    let mut warnings = pre.clone();
+                    warnings.append(&mut placement.warnings);
 
-                if ctx < requested {
-                    warnings.push(Warning::new(
+                    if ctx < requested {
+                        warnings.push(Warning::new(
                         WarningCode::ContextReduced,
                         Severity::Warning,
                         format!(
@@ -649,42 +669,42 @@ pub fn plan(hw: &HardwareInfo, cat: &Catalog, req: &PlanRequest) -> Result<Plan>
                             ctx
                         ),
                     ));
-                }
-                if hw.gpu.shared_memory || hw.gpu.integrated {
-                    warnings.push(Warning::new(
-                        WarningCode::SharedVram,
-                        Severity::Info,
-                        format!(
-                            "{} uses shared system memory; usable VRAM is capped at {}",
-                            hw.gpu.name,
-                            human_bytes(bytes_of_mb(hw.gpu.vram_mb))
-                        ),
-                    ));
-                }
-                if hw.gpu.backend == crate::hardware::GpuBackend::None {
-                    warnings.push(Warning::new(
-                        WarningCode::NoGpu,
-                        Severity::Info,
-                        "no GPU detected: everything runs on the CPU",
-                    ));
-                }
+                    }
+                    if hw.gpu.shared_memory || hw.gpu.integrated {
+                        warnings.push(Warning::new(
+                            WarningCode::SharedVram,
+                            Severity::Info,
+                            format!(
+                                "{} uses shared system memory; usable VRAM is capped at {}",
+                                hw.gpu.name,
+                                human_bytes(bytes_of_mb(hw.gpu.vram_mb))
+                            ),
+                        ));
+                    }
+                    if hw.gpu.backend == crate::hardware::GpuBackend::None {
+                        warnings.push(Warning::new(
+                            WarningCode::NoGpu,
+                            Severity::Info,
+                            "no GPU detected: everything runs on the CPU",
+                        ));
+                    }
 
-                // The disk-streaming message needs real disk numbers, so rewrite it
-                // here rather than inside the placement pass.
-                if placement.disk_weight_bytes > 0 {
-                    for w in warnings.iter_mut() {
-                        if w.code == WarningCode::SsdStreaming {
-                            w.message = format!(
+                    // The disk-streaming message needs real disk numbers, so rewrite it
+                    // here rather than inside the placement pass.
+                    if placement.disk_weight_bytes > 0 {
+                        for w in warnings.iter_mut() {
+                            if w.code == WarningCode::SsdStreaming {
+                                w.message = format!(
                                 "{} of expert weights exceed RAM and stream from {} ({} MB/s measured, {} ms random read). Keep the model on an SSD.",
                                 human_bytes(placement.disk_weight_bytes),
                                 hw.disk.probed_path,
                                 hw.disk.seq_read_mbps,
                                 hw.disk.read_latency_us as f64 / 1000.0
                             );
+                            }
                         }
-                    }
-                    if hw.disk.kind.is_slow() {
-                        warnings.push(Warning::new(
+                        if hw.disk.kind.is_slow() {
+                            warnings.push(Warning::new(
                             WarningCode::SsdStreaming,
                             Severity::Critical,
                             format!(
@@ -693,57 +713,57 @@ pub fn plan(hw: &HardwareInfo, cat: &Catalog, req: &PlanRequest) -> Result<Plan>
                                 hw.disk.read_latency_us as f64 / 1000.0
                             ),
                         ));
+                        }
                     }
-                }
 
-                let mut speculative = req.speculative;
-                if speculative && !hw.gpu.is_usable() && placement.disk_weight_bytes > 0 {
-                    speculative = false;
-                    warnings.push(Warning::new(
+                    let mut speculative = req.speculative;
+                    if speculative && !hw.gpu.is_usable() && placement.disk_weight_bytes > 0 {
+                        speculative = false;
+                        warnings.push(Warning::new(
                         WarningCode::SpeculativeDisabled,
                         Severity::Info,
                         "speculative decoding disabled while streaming experts: the draft model competes for the same page cache",
                     ));
+                    }
+
+                    let disk_streaming = placement.disk_weight_bytes > 0;
+                    let speed_floor = speed_floor_for(model);
+                    let experimental = disk_streaming || tok_s < speed_floor;
+                    let required_ram = placement.ram_weight_bytes
+                        + placement.disk_weight_bytes
+                        + placement.kv_in_ram
+                        + placement.overhead_bytes;
+
+                    return Ok(Plan {
+                        model_id: model.id.clone(),
+                        model_name: model.name.clone(),
+                        quant: variant.quant.clone(),
+                        ctx,
+                        ctx_requested: req.ctx,
+                        kv: req.kv,
+                        n_gpu_layers: placement.n_gpu_layers,
+                        n_cpu_moe: placement.n_cpu_moe,
+                        n_moe_layers: model.n_moe_layers,
+                        tier: hw.tier,
+                        weights_mb: mib(model.weights_bytes(variant)),
+                        kv_mb: mib(placeholder_kv(&placement)),
+                        overhead_mb: mib(placement.overhead_bytes),
+                        vram_mb: mib(placement.vram_bytes()),
+                        ram_mb: mib(placement.ram_weight_bytes
+                            + placement.kv_in_ram
+                            + placement.overhead_bytes),
+                        required_ram_mb: mib(required_ram),
+                        disk_streaming,
+                        experimental,
+                        speculative,
+                        fits_gpu: placement.fits_gpu,
+                        estimated_tok_s: (tok_s * 10.0).round() / 10.0,
+                        estimated_ttft_ms: ttft,
+                        speed_floor_tok_s: speed_floor,
+                        warnings,
+                        fell_back: ctx < requested,
+                    });
                 }
-
-                let disk_streaming = placement.disk_weight_bytes > 0;
-                let speed_floor = speed_floor_for(model);
-                let experimental = disk_streaming || tok_s < speed_floor;
-                let required_ram = placement.ram_weight_bytes
-                    + placement.disk_weight_bytes
-                    + placement.kv_in_ram
-                    + placement.overhead_bytes;
-
-                return Ok(Plan {
-                    model_id: model.id.clone(),
-                    model_name: model.name.clone(),
-                    quant: variant.quant.clone(),
-                    ctx,
-                    ctx_requested: req.ctx,
-                    kv: req.kv,
-                    n_gpu_layers: placement.n_gpu_layers,
-                    n_cpu_moe: placement.n_cpu_moe,
-                    n_moe_layers: model.n_moe_layers,
-                    tier: hw.tier,
-                    weights_mb: mib(model.weights_bytes(variant)),
-                    kv_mb: mib(placeholder_kv(&placement)),
-                    overhead_mb: mib(placement.overhead_bytes),
-                    vram_mb: mib(placement.vram_bytes()),
-                    ram_mb: mib(
-                        placement.ram_weight_bytes + placement.kv_in_ram + placement.overhead_bytes,
-                    ),
-                    required_ram_mb: mib(required_ram),
-                    disk_streaming,
-                    experimental,
-                    speculative,
-                    fits_gpu: placement.fits_gpu,
-                    estimated_tok_s: (tok_s * 10.0).round() / 10.0,
-                    estimated_ttft_ms: ttft,
-                    speed_floor_tok_s: speed_floor,
-                    warnings,
-                    fell_back: ctx < requested,
-                });
-            }
                 Err(reason) => {
                     if allow_stream {
                         reasons.push(format!("{ctx} tokens: {reason}"));
@@ -863,8 +883,15 @@ mod tests {
         assert_eq!(plan.ctx, 65_536);
         assert!(!plan.disk_streaming, "20B IQ3 must fit in 16 GB RAM");
         assert!(plan.n_gpu_layers > 0);
-        assert!(plan.n_cpu_moe > 0, "experts must be pinned/offloaded on 4 GB");
-        assert!(plan.estimated_tok_s >= 3.0, "est {} tok/s", plan.estimated_tok_s);
+        assert!(
+            plan.n_cpu_moe > 0,
+            "experts must be pinned/offloaded on 4 GB"
+        );
+        assert!(
+            plan.estimated_tok_s >= 3.0,
+            "est {} tok/s",
+            plan.estimated_tok_s
+        );
     }
 
     #[test]
@@ -878,9 +905,14 @@ mod tests {
             .expect("120B must appear in the catalog listing");
         assert_eq!(choice.status, ChoiceStatus::Experimental);
         let plan = choice.plan.as_ref().expect("120B must still be plannable");
-        assert!(plan.disk_streaming, "120B on 16 GB RAM must stream from disk");
         assert!(
-            plan.warnings.iter().any(|w| w.code == WarningCode::SsdStreaming),
+            plan.disk_streaming,
+            "120B on 16 GB RAM must stream from disk"
+        );
+        assert!(
+            plan.warnings
+                .iter()
+                .any(|w| w.code == WarningCode::SsdStreaming),
             "the user must be told SSD streaming is required"
         );
         assert!(plan.experimental);
@@ -891,7 +923,11 @@ mod tests {
         let hw = t0();
         let req = PlanRequest::new("gpt-oss-20b", 131_072);
         let plan = plan(&hw, &cat(), &req).expect("128K must negotiate, not fail");
-        assert!(plan.ctx < 131_072, "expected a smaller rung, got {}", plan.ctx);
+        assert!(
+            plan.ctx < 131_072,
+            "expected a smaller rung, got {}",
+            plan.ctx
+        );
         assert!(plan.fell_back);
         assert!(plan
             .warnings
@@ -913,7 +949,10 @@ mod tests {
         );
         let req = PlanRequest::new("qwen3-4b", 131_072);
         let err = plan(&hw, &cat(), &req);
-        assert!(err.is_err(), "2 GB/4 GB machine must not pretend 128K works");
+        assert!(
+            err.is_err(),
+            "2 GB/4 GB machine must not pretend 128K works"
+        );
         let msg = err.unwrap_err().to_string();
         assert!(msg.contains("cannot run"), "got: {msg}");
     }
@@ -956,15 +995,22 @@ mod tests {
         let plan = plan(&hw, &cat(), &req).unwrap();
         assert_eq!(plan.n_cpu_moe, 0);
         assert!(plan.n_gpu_layers < 28);
-        assert!(plan.n_gpu_layers > 0, "some layers should still reach the GPU");
+        assert!(
+            plan.n_gpu_layers > 0,
+            "some layers should still reach the GPU"
+        );
     }
 
     #[test]
     fn t3_runs_120b_resident() {
-        let hw = HardwareInfo::synthetic(Tier::T3, 24_576, 65_536, "RTX 4090", 60.0, DiskKind::Nvme);
+        let hw =
+            HardwareInfo::synthetic(Tier::T3, 24_576, 65_536, "RTX 4090", 60.0, DiskKind::Nvme);
         let req = PlanRequest::new("gpt-oss-120b", 65_536);
         let plan = plan(&hw, &cat(), &req).unwrap();
-        assert!(!plan.disk_streaming, "32 GB RAM + 24 GB VRAM should hold IQ2");
+        assert!(
+            !plan.disk_streaming,
+            "32 GB RAM + 24 GB VRAM should hold IQ2"
+        );
         assert!(plan.estimated_tok_s >= 1.0);
     }
 
@@ -986,7 +1032,10 @@ mod tests {
         };
         assert_eq!(scores, sorted);
         assert_eq!(
-            rec.choices.iter().filter(|c| c.status == ChoiceStatus::Recommended).count(),
+            rec.choices
+                .iter()
+                .filter(|c| c.status == ChoiceStatus::Recommended)
+                .count(),
             1
         );
     }

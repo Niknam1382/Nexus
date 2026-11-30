@@ -396,10 +396,7 @@ async fn actor(
                 s.port = None;
             })
             .await;
-            let _ = events.send(Event::Restarting {
-                attempt,
-                reason,
-            });
+            let _ = events.send(Event::Restarting { attempt, reason });
             tokio::time::sleep(Duration::from_millis(
                 cfg.backoff_for(attempt.saturating_sub(1) as usize),
             ))

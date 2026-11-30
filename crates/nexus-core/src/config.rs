@@ -51,9 +51,6 @@ fn default_ubatch() -> u32 {
 fn default_parallel() -> u32 {
     1
 }
-fn default_true() -> bool {
-    true
-}
 fn default_session_messages() -> usize {
     20
 }
@@ -316,9 +313,7 @@ impl NexusConfig {
             return Err(Error::Config("batch sizes must be > 0".into()));
         }
         if self.draft_min == 0 || self.draft_max < self.draft_min {
-            return Err(Error::Config(
-                "draft_max must be >= draft_min >= 1".into(),
-            ));
+            return Err(Error::Config("draft_max must be >= draft_min >= 1".into()));
         }
         if !self.is_loopback() {
             // AGENTS.md rule 7: never expose an unauthenticated API on the LAN.
@@ -357,7 +352,10 @@ impl NexusConfig {
         if self.threads > 0 {
             return self.threads.min(hw.logical_cores.max(1));
         }
-        hw.physical_cores.saturating_sub(1).max(2).min(hw.logical_cores)
+        hw.physical_cores
+            .saturating_sub(1)
+            .max(2)
+            .min(hw.logical_cores)
     }
 
     pub fn backoff_for(&self, attempt: usize) -> u64 {
@@ -384,7 +382,11 @@ mod tests {
         let cfg = NexusConfig::default();
         assert_eq!(cfg.port, 11435);
         assert_eq!(cfg.bind, "127.0.0.1");
-        assert_eq!(cfg.kv, KvType::Q8_0, "KV quantization must be on by default");
+        assert_eq!(
+            cfg.kv,
+            KvType::Q8_0,
+            "KV quantization must be on by default"
+        );
         assert_eq!(cfg.context, 65_536);
         assert_eq!(cfg.session_messages, 20);
         assert_eq!(cfg.restart_backoff_ms, vec![1000, 2000, 5000, 10000]);
@@ -394,8 +396,10 @@ mod tests {
 
     #[test]
     fn lan_bind_requires_an_api_key() {
-        let mut cfg = NexusConfig::default();
-        cfg.bind = "0.0.0.0".into();
+        let mut cfg = NexusConfig {
+            bind: "0.0.0.0".into(),
+            ..Default::default()
+        };
         let err = cfg.validate().unwrap_err().to_string();
         assert!(err.contains("api_key"), "got: {err}");
         cfg.api_key = Some("secret".into());
@@ -416,9 +420,11 @@ mod tests {
     fn round_trips_through_json() {
         let dir = std::env::temp_dir().join(format!("nexus-cfg-{}", std::process::id()));
         let path = dir.join("config.json");
-        let mut cfg = NexusConfig::default();
-        cfg.context = 32_768;
-        cfg.pinning = PinningAggressiveness::Aggressive;
+        let cfg = NexusConfig {
+            context: 32_768,
+            pinning: PinningAggressiveness::Aggressive,
+            ..Default::default()
+        };
         cfg.save_to(&path).unwrap();
         let back = NexusConfig::load_from(&path).unwrap();
         assert_eq!(back.context, 32_768);

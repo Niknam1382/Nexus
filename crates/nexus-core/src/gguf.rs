@@ -158,10 +158,7 @@ impl GgufInfo {
         let data_len = file_size.saturating_sub(data_start);
         for (rank, &idx) in sorted.iter().enumerate() {
             let (name, dims, ggml_type, offset) = raw[idx].clone();
-            let next = sorted
-                .get(rank + 1)
-                .map(|&j| raw[j].3)
-                .unwrap_or(data_len);
+            let next = sorted.get(rank + 1).map(|&j| raw[j].3).unwrap_or(data_len);
             let size = next.saturating_sub(offset);
             tensors.push(TensorInfo {
                 name,
@@ -171,7 +168,7 @@ impl GgufInfo {
                 ggml_type,
             });
         }
-        tensors.sort_by(|a, b| a.offset.cmp(&b.offset));
+        tensors.sort_by_key(|t| t.offset);
 
         Ok(GgufInfo {
             version,
@@ -246,7 +243,9 @@ impl GgufInfo {
 
 fn read_exact_n<R: Read>(reader: &mut R, n: usize) -> Result<Vec<u8>> {
     let mut buf = vec![0u8; n];
-    reader.read_exact(&mut buf).map_err(|e| Error::io("gguf", e))?;
+    reader
+        .read_exact(&mut buf)
+        .map_err(|e| Error::io("gguf", e))?;
     Ok(buf)
 }
 
@@ -331,6 +330,9 @@ fn read_value<R: Read>(reader: &mut R, depth: u32) -> Result<MetaValue> {
 }
 
 fn read_value_inner<R: Read>(reader: &mut R, ty: u32, depth: u32) -> Result<MetaValue> {
+    if depth > 8 {
+        return Err(Error::InvalidCatalog("GGUF array nesting too deep".into()));
+    }
     if ty == 9 {
         // Nested arrays carry their own element type.
         let elem_ty = read_u32(reader)?;
@@ -364,7 +366,16 @@ fn read_value_inner<R: Read>(reader: &mut R, ty: u32, depth: u32) -> Result<Meta
             MetaValue::UInt(v)
         }
         1 | 3 | 5 => {
-            let b = read_exact_n(reader, if ty == 1 { 1 } else if ty == 3 { 2 } else { 4 })?;
+            let b = read_exact_n(
+                reader,
+                if ty == 1 {
+                    1
+                } else if ty == 3 {
+                    2
+                } else {
+                    4
+                },
+            )?;
             MetaValue::Int(match ty {
                 1 => b[0] as i8 as i64,
                 3 => i16::from_le_bytes([b[0], b[1]]) as i64,
@@ -438,8 +449,20 @@ mod tests {
         push_u32_kv(&mut out, "qwen3moe.context_length", 40960);
 
         push_tensor(&mut out, "token_embd.weight", &[128, 64], 1, 0);
-        push_tensor(&mut out, "blk.0.ffn_gate_exps.weight", &[128, 64], 8, 16_384);
-        push_tensor(&mut out, "blk.0.ffn_down_exps.weight", &[128, 64], 8, 98_304);
+        push_tensor(
+            &mut out,
+            "blk.0.ffn_gate_exps.weight",
+            &[128, 64],
+            8,
+            16_384,
+        );
+        push_tensor(
+            &mut out,
+            "blk.0.ffn_down_exps.weight",
+            &[128, 64],
+            8,
+            98_304,
+        );
         // Pad tensor data to a plausible file size.
         out.resize(out.len() + 128, 0);
         let data_start = (out.len() as u64).div_ceil(32) * 32;

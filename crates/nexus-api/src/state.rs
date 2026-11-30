@@ -5,8 +5,8 @@ use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use std::time::Instant;
 
-use nexus_core::catalog::Catalog;
-use nexus_core::config::NexusConfig;
+use nexus_core::catalog::{Catalog, KvType};
+use nexus_core::config::{NexusConfig, PinningAggressiveness};
 use nexus_core::hardware::HardwareInfo;
 use nexus_core::plan::{plan, PlanRequest};
 use nexus_download::{DownloadState, HfClient, ModelStore, Progress};
@@ -32,6 +32,17 @@ pub struct AppState {
     /// Last engine generation served, for `X-Nexus-Restart`.
     pub last_generation: Arc<AtomicU64>,
     pub downloads: Arc<Mutex<HashMap<String, Progress>>>,
+}
+
+/// Per-launch overrides from the UI's settings panel. `None` keeps the config
+/// default, so an old client that never sends them behaves exactly as before.
+#[derive(Debug, Clone, Default)]
+pub struct LaunchOverrides {
+    pub quant: Option<String>,
+    pub ctx: Option<u32>,
+    pub kv: Option<KvType>,
+    pub speculative: Option<bool>,
+    pub pinning: Option<PinningAggressiveness>,
 }
 
 impl AppState {
@@ -69,18 +80,17 @@ impl AppState {
     pub async fn prepare_launch(
         &self,
         model_id: &str,
-        quant: Option<String>,
-        ctx: Option<u32>,
+        o: LaunchOverrides,
     ) -> ApiResult<LaunchSpec> {
         let model = self
             .catalog
             .get(model_id)
             .ok_or_else(|| ApiError::NotFound(format!("unknown model '{model_id}'")))?;
-        let mut req = PlanRequest::new(model.id.clone(), ctx.unwrap_or(self.cfg.context));
-        req.variant = quant;
-        req.kv = self.cfg.kv;
-        req.speculative = self.cfg.speculative;
-        req.pinning = self.cfg.pinning;
+        let mut req = PlanRequest::new(model.id.clone(), o.ctx.unwrap_or(self.cfg.context));
+        req.variant = o.quant;
+        req.kv = o.kv.unwrap_or(self.cfg.kv);
+        req.speculative = o.speculative.unwrap_or(self.cfg.speculative);
+        req.pinning = o.pinning.unwrap_or(self.cfg.pinning);
         req.reserve_os_mb = self.cfg.reserve_os_mb;
         req.vram_reserve_mb = self.cfg.vram_reserve_mb;
         let plan = plan(&self.hw, &self.catalog, &req)?;
@@ -120,12 +130,14 @@ impl AppState {
         let variant = match quant.as_deref() {
             Some(q) => model
                 .variant(q)
-                .ok_or_else(|| {
-                    ApiError::BadRequest(format!("{} has no quant '{q}'", model.id))
-                })?
+                .ok_or_else(|| ApiError::BadRequest(format!("{} has no quant '{q}'", model.id)))?
                 .clone(),
             None => {
-                let planned = plan(&self.hw, &self.catalog, &PlanRequest::new(model.id.clone(), self.cfg.context))?;
+                let planned = plan(
+                    &self.hw,
+                    &self.catalog,
+                    &PlanRequest::new(model.id.clone(), self.cfg.context),
+                )?;
                 model
                     .variant(&planned.quant)
                     .cloned()
@@ -144,14 +156,18 @@ impl AppState {
                     return Ok(key);
                 }
             }
-            downloads.insert(key.clone(), Progress::new(key.clone(), Some(variant.size_mb * 1024 * 1024)));
+            downloads.insert(
+                key.clone(),
+                Progress::new(key.clone(), Some(variant.size_mb * 1024 * 1024)),
+            );
         }
 
         let store = self.store.clone();
         let hf = self.hf.clone();
         let http = self.http.clone();
         let downloads = self.downloads.clone();
-        let (tx, _) = nexus_download::progress_channel(key.clone(), Some(variant.size_mb * 1024 * 1024));
+        let (tx, _) =
+            nexus_download::progress_channel(key.clone(), Some(variant.size_mb * 1024 * 1024));
 
         // Mirror the watch channel into the shared map so the UI can poll.
         {
@@ -180,7 +196,13 @@ impl AppState {
         let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
         tokio::spawn(async move {
             let result = nexus_download::download_into(
-                &root, &hf, http, &model, &variant, cancel, tx.clone(),
+                &root,
+                &hf,
+                http,
+                &model,
+                &variant,
+                cancel,
+                tx.clone(),
             )
             .await;
             match result {

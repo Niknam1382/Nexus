@@ -77,7 +77,12 @@ impl SessionStore {
     }
 
     /// Persist the request before it is forwarded. Returns the turn id.
-    pub fn begin(&self, session_id: &str, model: &str, messages: &[Value]) -> rusqlite::Result<i64> {
+    pub fn begin(
+        &self,
+        session_id: &str,
+        model: &str,
+        messages: &[Value],
+    ) -> rusqlite::Result<i64> {
         let conn = self.conn.lock().expect("session mutex poisoned");
         let encoded = serde_json::to_string(messages).unwrap_or_else(|_| "[]".into());
         conn.execute(
@@ -169,7 +174,10 @@ impl SessionStore {
 
     pub fn delete(&self, session_id: &str) -> rusqlite::Result<usize> {
         let conn = self.conn.lock().expect("session mutex poisoned");
-        let n = conn.execute("DELETE FROM turns WHERE session_id = ?1", params![session_id])?;
+        let n = conn.execute(
+            "DELETE FROM turns WHERE session_id = ?1",
+            params![session_id],
+        )?;
         Ok(n)
     }
 
@@ -280,8 +288,11 @@ mod tests {
     #[test]
     fn lists_sessions_with_preview() {
         let s = store();
-        s.begin("a", "m", &[json!({"role":"user","content":"hi"})]).unwrap();
-        let id = s.begin("b", "m", &[json!({"role":"user","content":"hello there"})]).unwrap();
+        s.begin("a", "m", &[json!({"role":"user","content":"hi"})])
+            .unwrap();
+        let id = s
+            .begin("b", "m", &[json!({"role":"user","content":"hello there"})])
+            .unwrap();
         s.complete(id, Some("general kenobi"), "ok").unwrap();
         let list = s.list(10).unwrap();
         assert_eq!(list.len(), 2);

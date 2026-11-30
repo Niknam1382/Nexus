@@ -42,9 +42,14 @@ async fn forward(state: AppState, headers: HeaderMap, body: Bytes) -> ApiResult<
         .cloned()
         .unwrap_or_default();
     if messages.is_empty() {
-        return Err(ApiError::BadRequest("messages must be a non-empty array".into()));
+        return Err(ApiError::BadRequest(
+            "messages must be a non-empty array".into(),
+        ));
     }
-    let stream = payload.get("stream").and_then(Value::as_bool).unwrap_or(false);
+    let stream = payload
+        .get("stream")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let model = payload
         .get("model")
         .and_then(Value::as_str)
@@ -64,7 +69,10 @@ async fn forward(state: AppState, headers: HeaderMap, body: Bytes) -> ApiResult<
 
     let status = state.supervisor.status().await;
     if !status.is_ready() {
-        let detail = status.last_error.clone().unwrap_or_else(|| "loading".into());
+        let detail = status
+            .last_error
+            .clone()
+            .unwrap_or_else(|| "loading".into());
         return Err(ApiError::EngineUnavailable(format!(
             "engine is {:?}: {detail}. Nexus restarts it automatically; retry in a moment.",
             status.state
@@ -129,7 +137,11 @@ async fn forward(state: AppState, headers: HeaderMap, body: Bytes) -> ApiResult<
             while let Some(chunk) = upstream.next().await {
                 match chunk {
                     Ok(bytes) => {
-                        accumulate_sse(&mut carry, &String::from_utf8_lossy(&bytes), &mut assistant);
+                        accumulate_sse(
+                            &mut carry,
+                            &String::from_utf8_lossy(&bytes),
+                            &mut assistant,
+                        );
                         if tx.send(Ok(bytes)).await.is_err() {
                             break;
                         }
@@ -171,9 +183,10 @@ async fn forward(state: AppState, headers: HeaderMap, body: Bytes) -> ApiResult<
             restarted,
         )
     } else {
-        let bytes = upstream.bytes().await.map_err(|e| {
-            ApiError::Upstream(format!("failed to read engine response: {e}"))
-        })?;
+        let bytes = upstream
+            .bytes()
+            .await
+            .map_err(|e| ApiError::Upstream(format!("failed to read engine response: {e}")))?;
         let text = extract_message(&bytes);
         let _ = state.sessions.complete(turn_id, text.as_deref(), "ok");
         build_response(
