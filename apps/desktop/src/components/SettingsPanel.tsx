@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { KvType, Pinning, Settings, SystemInfo } from "../types";
 import { api } from "../api";
 
@@ -12,7 +12,28 @@ interface Props {
 
 export default function SettingsPanel({ settings, onChange, system, onNotice, onError }: Props) {
   const [threads, setThreads] = useState<string>(String(settings.threads));
+  const [modelsDir, setModelsDir] = useState<string>("");
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (system) setModelsDir(system.models_dir);
+  }, [system]);
+
+  const saveModelsDir = async () => {
+    if (modelsDir.trim() === "") {
+      onError("Models folder cannot be empty.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.saveConfig({ models_dir: modelsDir.trim() });
+      onNotice("Models folder saved to config.json — restart Nexus to use it.");
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const saveThreads = async () => {
     const value = Number(threads);
@@ -103,6 +124,26 @@ export default function SettingsPanel({ settings, onChange, system, onNotice, on
           <span className="hint">
             0 = auto ({system ? system.config.threads || "physical cores minus one" : "auto"}). Written to
             config.json; the engine reads it at process start.
+          </span>
+        </label>
+
+        <label className="field">
+          <span className="field-label">Models folder</span>
+          <div className="inline">
+            <input
+              type="text"
+              value={modelsDir}
+              onChange={(e) => setModelsDir(e.target.value)}
+              spellCheck={false}
+              title={modelsDir}
+            />
+            <button type="button" className="ghost small" onClick={() => void saveModelsDir()} disabled={saving}>
+              Save
+            </button>
+          </div>
+          <span className="hint">
+            Written to config.json and applied on the next start. Existing GGUFs are not moved — copy
+            them yourself, or point this at the folder that already has them.
           </span>
         </label>
 

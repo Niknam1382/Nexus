@@ -154,7 +154,7 @@ async fn system_info(State(state): State<AppState>) -> Json<Value> {
 /// The only settings the UI may write. Everything else in `NexusConfig` stays
 /// under the user's direct control: a settings panel must not be able to repoint
 /// the models directory or the bind address by accident.
-const WRITABLE_CONFIG_KEYS: [&str; 9] = [
+const WRITABLE_CONFIG_KEYS: [&str; 10] = [
     "threads",
     "context",
     "kv",
@@ -164,6 +164,7 @@ const WRITABLE_CONFIG_KEYS: [&str; 9] = [
     "cache_reuse",
     "batch_size",
     "ubatch_size",
+    "models_dir",
 ];
 
 /// Persist a subset of `NexusConfig` to `config.json`.

@@ -152,8 +152,8 @@ field). Clients that send neither share the session `"default"`.
 ### `POST /v1/config`
 
 Writable keys: `threads`, `context`, `kv`, `speculative`, `pinning`,
-`flash_attention`, `cache_reuse`, `batch_size`, `ubatch_size`. Anything else is
-rejected with the allowed list. The response includes `restart_required: true`
+`flash_attention`, `cache_reuse`, `batch_size`, `ubatch_size`, `models_dir`.
+Anything else is rejected with the allowed list. The response includes `restart_required: true`
 because the running process keeps its in-memory configuration.
 
 ## Errors
