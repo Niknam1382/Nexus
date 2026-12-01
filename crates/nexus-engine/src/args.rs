@@ -69,17 +69,20 @@ pub fn build_args(req: &LaunchRequest<'_>) -> Vec<String> {
     // including tool definitions.
     a.push("--jinja".into());
 
-    if cfg.mmap {
-        a.push("--mmap".into());
+    // llama.cpp b12870 / v1.1.0-dev replaced `--mmap`, `--no-mmap` and
+    // `--direct-io` with a single `-lm/--load-mode`. `auto` already means mmap when
+    // the device supports it, so Nexus's three intents map directly onto it:
+    //   mmap → page-cache sharing with the experts that stream from disk
+    //   none → read the weights into RAM and keep them there
+    //   dio  → direct I/O for a model larger than the page cache
+    let load_mode = if plan.disk_streaming && cfg.mmap {
+        "dio"
+    } else if cfg.mmap {
+        "mmap"
     } else {
-        a.push("--no-mmap".into());
-    }
-
-    // Direct I/O only makes sense when the model is bigger than page cache and we
-    // do not want to evict the hot expert set.
-    if plan.disk_streaming && cfg.mmap {
-        a.push("--direct-io".into());
-    }
+        "none"
+    };
+    push(&mut a, "--load-mode", load_mode);
 
     if req.model.needs_yarn(plan.ctx) {
         if let Some(orig) = req.model.yarn_orig_ctx {
@@ -93,8 +96,12 @@ pub fn build_args(req: &LaunchRequest<'_>) -> Vec<String> {
     if plan.speculative {
         if let Some(draft) = &req.draft_path {
             push(&mut a, "--model-draft", draft.display());
-            push(&mut a, "--draft-max", cfg.draft_max);
-            push(&mut a, "--draft-min", cfg.draft_min);
+            // `--draft-max` / `--draft-min` were removed upstream (now
+            // `--spec-draft-n-max` / `--spec-draft-n-min`, defaults 3 and 0). Nexus
+            // no longer emits them: one arg builder has to serve every llama.cpp
+            // release a user might have, and the upstream defaults are what the
+            // removed flags used to be set to. `--model-draft`, `--gpu-layers-draft`
+            // and `--draft-p-min` are still accepted by current builds.
             push(&mut a, "--draft-p-min", "0.55");
             // Keep the draft out of VRAM unless there is real headroom left.
             let draft_ngl = if req.hw.gpu.usable_vram_mb(cfg.vram_reserve_mb) > 6_000 {
@@ -193,7 +200,11 @@ mod tests {
         );
         assert!(joined.contains("--cache-reuse 256"), "{joined}");
         assert!(joined.contains("--jinja"), "{joined}");
-        assert!(joined.contains("--mmap"), "{joined}");
+        assert!(joined.contains("--load-mode mmap"), "{joined}");
+        assert!(
+            !joined.contains("--direct-io") && !joined.contains("--no-mmap"),
+            "removed llama.cpp flags must never be emitted: {joined}"
+        );
         assert!(
             joined.contains("--host 127.0.0.1"),
             "engine must stay on loopback"
@@ -242,7 +253,7 @@ mod tests {
             draft_path: None,
             port: 1,
         }));
-        assert!(joined.contains("--direct-io"), "{joined}");
+        assert!(joined.contains("--load-mode dio"), "{joined}");
     }
 
     #[test]
@@ -261,7 +272,11 @@ mod tests {
             port: 1,
         }));
         assert!(joined.contains("--model-draft draft.gguf"), "{joined}");
-        assert!(joined.contains("--draft-max"), "{joined}");
+        assert!(joined.contains("--draft-p-min"), "{joined}");
+        assert!(
+            !joined.contains("--draft-max") && !joined.contains("--draft-min"),
+            "draft tuning flags were removed upstream: {joined}"
+        );
     }
 
     #[test]

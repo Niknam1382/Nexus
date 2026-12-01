@@ -21,8 +21,8 @@ framework works unchanged.
 
 | Machine | Model | Context | Required | Status |
 | --- | --- | --- | --- | --- |
-| T0 — RTX 3050 4 GB, 16 GB RAM, i5-12450H | `gpt-oss-20b` IQ3_XXS | 64K | **≥ 3 tok/s** | 7.1 tok/s **modelled**, not yet measured |
-| T2 — 16 GB RAM, NVMe | `gpt-oss-120b` IQ2, SSD-streamed | 64K | **≥ 1 tok/s** | streamed plan verified; speed **not yet measured** |
+| T0 — RTX 3050 4 GB, 16 GB RAM, i5-12450H | `gpt-oss-20b` MXFP4 (11.3 GiB) | 64K | **≥ 3 tok/s** | 4.8 tok/s **modelled**, not yet measured |
+| T2 — 16 GB RAM, NVMe | `gpt-oss-120b` MXFP4 (59 GiB), SSD-streamed | 64K | **≥ 1 tok/s** | streamed plan verified, 1.6 tok/s modelled; speed **not yet measured** |
 
 Those figures come from the analytical model in `nexus-core::plan::estimate`
 (bytes moved per token ÷ where those bytes live). They are deliberately

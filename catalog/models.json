@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "updated": "2026-11-30",
-  "notes": "floor.vram_mb / floor.ram_mb are derived minimum usable budgets for the smallest sane quant at that context (KV cache already counted at q8_0). ram_mb is what the model needs on top of ~3 GB for the OS. They are validated against nexus-core::plan::estimate in the test suite; the planner always recomputes from physics and treats these as documented floors.",
+  "notes": "Every hf_repo + file_glob pair was verified against the Hugging Face tree API; size_mb is the real file size in MiB, not an estimate. Note that the gpt-oss family only exists as MXFP4 (~4.3-4.6 bits/weight): there are no IQ2/IQ3 builds of it, so the 20B is an ~11.3 GiB download no matter what. floor.vram_mb / floor.ram_mb are documented minimum usable budgets for that quant at that context (KV cache already counted at q8_0), on top of ~3 GB for the OS; the planner recomputes from physics and treats these as documentation.",
   "draft_models": [
     {
       "id": "qwen3-0.6b",
       "name": "Qwen3 0.6B (draft)",
       "hf_repo": "Qwen/Qwen3-0.6B-GGUF",
-      "file_glob": "*Q4_K_M*.gguf",
-      "size_mb": 480,
+      "file_glob": "*Q8_0*.gguf",
+      "size_mb": 609,
       "n_layers": 28,
       "purpose": "Speculative decoding draft model. Shares the Qwen chat template family, so tokenizers align well with Qwen3 targets; for gpt-oss targets Nexus uses a vocab-compatible draft or disables speculation automatically."
     }
@@ -18,7 +18,7 @@
       "id": "gpt-oss-120b",
       "name": "gpt-oss 120B",
       "family": "gpt-oss",
-      "hf_repo": "openai/gpt-oss-120b",
+      "hf_repo": "ggml-org/gpt-oss-120b-GGUF",
       "license": "Apache-2.0",
       "arch": "moe",
       "total_params_b": 117.0,
@@ -34,25 +34,23 @@
       "supports_tools": true,
       "quality_rank": 100,
       "recommended_for": ["T2", "T3"],
-      "tier_variant": { "T2": "IQ2_XXS", "T3": "IQ3_XXS" },
+      "tier_variant": { "T2": "MXFP4", "T3": "MXFP4" },
       "summary": "Frontier-class open-weight MoE. Needs SSD streaming on anything below 64 GB RAM; Nexus pins non-expert weights in VRAM and streams expert tensors.",
       "variants": [
-        { "quant": "IQ2_XXS", "file_glob": "*IQ2_XXS*.gguf", "size_mb": 33500, "bpw": 2.28, "quality": 1 },
-        { "quant": "IQ3_XXS", "file_glob": "*IQ3_XXS*.gguf", "size_mb": 45200, "bpw": 3.06, "quality": 2 },
-        { "quant": "MXFP4", "file_glob": "*mxfp4*.gguf", "size_mb": 63400, "bpw": 4.25, "quality": 3 }
+        { "quant": "MXFP4", "file_glob": "*MXFP4*.gguf", "size_mb": 60451, "bpw": 4.33, "quality": 3 }
       ],
       "floor": {
-        "8192": { "vram_mb": 4300, "ram_mb": 20000 },
-        "32768": { "vram_mb": 4800, "ram_mb": 21500 },
-        "65536": { "vram_mb": 5500, "ram_mb": 24000 },
-        "131072": { "vram_mb": 7000, "ram_mb": 28000 }
+        "8192": { "vram_mb": 4300, "ram_mb": 12000 },
+        "32768": { "vram_mb": 4600, "ram_mb": 13000 },
+        "65536": { "vram_mb": 5000, "ram_mb": 14000 },
+        "131072": { "vram_mb": 7000, "ram_mb": 16000 }
       }
     },
     {
       "id": "gpt-oss-20b",
       "name": "gpt-oss 20B",
       "family": "gpt-oss",
-      "hf_repo": "openai/gpt-oss-20b",
+      "hf_repo": "ggml-org/gpt-oss-20b-GGUF",
       "license": "Apache-2.0",
       "arch": "moe",
       "total_params_b": 21.0,
@@ -68,19 +66,16 @@
       "supports_tools": true,
       "quality_rank": 75,
       "recommended_for": ["T0", "T1", "T2"],
-      "tier_variant": { "T0": "IQ3_XXS", "T1": "Q4_K_M", "T2": "Q4_K_M", "T3": "Q4_K_M" },
-      "summary": "The primary Nexus target. 3.6B active parameters keep decode cheap enough for a 4 GB laptop GPU with experts pinned in system RAM.",
+      "tier_variant": { "T0": "MXFP4", "T1": "MXFP4", "T2": "MXFP4", "T3": "MXFP4" },
+      "summary": "The primary Nexus target. 3.6B of 21B parameters are active per token, so decode reads ~2 GB per token instead of the whole file; experts stay in system RAM while attention and the KV cache live on the GPU.",
       "variants": [
-        { "quant": "IQ2_XXS", "file_glob": "*IQ2_XXS*.gguf", "size_mb": 6400, "bpw": 2.40, "quality": 1 },
-        { "quant": "IQ3_XXS", "file_glob": "*IQ3_XXS*.gguf", "size_mb": 8200, "bpw": 3.06, "quality": 2 },
-        { "quant": "Q4_K_M", "file_glob": "*Q4_K_M*.gguf", "size_mb": 12100, "bpw": 4.55, "quality": 3 },
-        { "quant": "MXFP4", "file_glob": "*mxfp4*.gguf", "size_mb": 12800, "bpw": 4.25, "quality": 3 }
+        { "quant": "MXFP4", "file_glob": "*MXFP4*.gguf", "size_mb": 11550, "bpw": 4.6, "quality": 3 }
       ],
       "floor": {
-        "8192": { "vram_mb": 2300, "ram_mb": 7000 },
-        "32768": { "vram_mb": 2800, "ram_mb": 7800 },
-        "65536": { "vram_mb": 3300, "ram_mb": 8600 },
-        "131072": { "vram_mb": 5500, "ram_mb": 10200 }
+        "8192": { "vram_mb": 1600, "ram_mb": 11000 },
+        "32768": { "vram_mb": 2200, "ram_mb": 11500 },
+        "65536": { "vram_mb": 3300, "ram_mb": 12200 },
+        "131072": { "vram_mb": 5500, "ram_mb": 13000 }
       }
     },
     {
@@ -103,18 +98,18 @@
       "supports_tools": true,
       "quality_rank": 70,
       "recommended_for": ["T1", "T2"],
-      "tier_variant": { "T0": "IQ2_M", "T1": "IQ3_XXS", "T2": "Q4_K_M", "T3": "Q4_K_M" },
-      "summary": "Instruct/agent favourite with excellent tool calling. Its 4 KV heads make 64K cheap, but the wide expert set needs RAM headroom.",
+      "tier_variant": { "T0": "Q4_K_M", "T1": "Q4_K_M", "T2": "Q4_K_M", "T3": "Q8_0" },
+      "summary": "Instruct/agent favourite with excellent tool calling. Its 4 KV heads make 64K cheap, but the Qwen GGUF repo starts at Q4_K_M, so on 16 GB this streams rather than sits resident.",
       "variants": [
-        { "quant": "IQ2_M", "file_glob": "*IQ2_M*.gguf", "size_mb": 9800, "bpw": 2.55, "quality": 1 },
-        { "quant": "IQ3_XXS", "file_glob": "*IQ3_XXS*.gguf", "size_mb": 12500, "bpw": 3.06, "quality": 2 },
-        { "quant": "Q4_K_M", "file_glob": "*Q4_K_M*.gguf", "size_mb": 18600, "bpw": 4.80, "quality": 3 }
+        { "quant": "Q4_K_M", "file_glob": "*Q4_K_M*.gguf", "size_mb": 17697, "bpw": 4.87, "quality": 2 },
+        { "quant": "Q5_K_M", "file_glob": "*Q5_K_M*.gguf", "size_mb": 20719, "bpw": 5.70, "quality": 3 },
+        { "quant": "Q8_0", "file_glob": "*Q8_0*.gguf", "size_mb": 30979, "bpw": 8.52, "quality": 4 }
       ],
       "floor": {
-        "8192": { "vram_mb": 2600, "ram_mb": 8500 },
-        "32768": { "vram_mb": 3400, "ram_mb": 9800 },
-        "65536": { "vram_mb": 4500, "ram_mb": 10800 },
-        "131072": { "vram_mb": 7000, "ram_mb": 12500 }
+        "8192": { "vram_mb": 2600, "ram_mb": 17500 },
+        "32768": { "vram_mb": 3400, "ram_mb": 18000 },
+        "65536": { "vram_mb": 4500, "ram_mb": 18500 },
+        "131072": { "vram_mb": 7000, "ram_mb": 19500 }
       }
     },
     {
@@ -141,8 +136,8 @@
       "tier_variant": { "T0": "IQ3_XS", "T1": "Q4_K_M" },
       "summary": "Dense fallback for machines where MoE offload is not worth it or the user wants the smallest possible download. Contexts past 32K need YaRN rope scaling, which Nexus enables automatically.",
       "variants": [
-        { "quant": "IQ3_XS", "file_glob": "*IQ3_XS*.gguf", "size_mb": 3100, "bpw": 3.20, "quality": 1 },
-        { "quant": "Q4_K_M", "file_glob": "*Q4_K_M*.gguf", "size_mb": 4700, "bpw": 4.85, "quality": 2 }
+        { "quant": "IQ3_XS", "file_glob": "*IQ3_XS*.gguf", "size_mb": 3191, "bpw": 3.52, "quality": 1 },
+        { "quant": "Q4_K_M", "file_glob": "*Q4_K_M*.gguf", "size_mb": 4466, "bpw": 4.93, "quality": 2 }
       ],
       "floor": {
         "8192": { "vram_mb": 5200, "ram_mb": 6500 },
@@ -175,8 +170,8 @@
       "tier_variant": { "T0": "Q4_K_M", "T1": "Q8_0" },
       "summary": "Fast small model — the right pick when the user wants instant answers more than depth. Its 8 KV heads make long context costlier than expected.",
       "variants": [
-        { "quant": "Q4_K_M", "file_glob": "*Q4_K_M*.gguf", "size_mb": 2500, "bpw": 4.85, "quality": 1 },
-        { "quant": "Q8_0", "file_glob": "*Q8_0*.gguf", "size_mb": 4100, "bpw": 8.50, "quality": 2 }
+        { "quant": "Q4_K_M", "file_glob": "*Q4_K_M*.gguf", "size_mb": 2382, "bpw": 5.00, "quality": 1 },
+        { "quant": "Q8_0", "file_glob": "*Q8_0*.gguf", "size_mb": 4082, "bpw": 8.56, "quality": 2 }
       ],
       "floor": {
         "8192": { "vram_mb": 2600, "ram_mb": 4500 },

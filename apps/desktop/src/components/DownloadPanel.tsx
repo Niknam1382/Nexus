@@ -148,7 +148,7 @@ export default function DownloadPanel({ local, downloads, onRefresh, onImported,
             <input
               type="text"
               value={path}
-              placeholder="D:\models\gpt-oss-20b-IQ3_XXS.gguf"
+              placeholder="D:\models\gpt-oss-20b-MXFP4.gguf"
               onChange={(e) => setPath(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") void importFile(path);

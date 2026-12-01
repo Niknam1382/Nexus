@@ -105,7 +105,7 @@ pub struct ModelSpec {
     pub quality_rank: u32,
     #[serde(default)]
     pub recommended_for: Vec<String>,
-    /// Per-tier quant policy, e.g. `{"T0": "IQ3_XXS"}`. A preference: the planner
+    /// Per-tier quant policy, e.g. `{"T0": "MXFP4"}`. A preference: the planner
     /// falls back if that quant cannot fit the machine.
     #[serde(default)]
     pub tier_variant: BTreeMap<String, String>,
@@ -472,6 +472,21 @@ mod tests {
     }
 
     #[test]
+    fn gpt_oss_variants_are_the_ones_that_exist() {
+        // Both gpt-oss repos publish MXFP4 only; a catalog advertising IQ2/IQ3
+        // builds of them sends the downloader after files nobody uploaded.
+        let cat = Catalog::embedded().unwrap();
+        let m = cat.get("gpt-oss-20b").unwrap();
+        assert_eq!(m.variants.len(), 1);
+        assert_eq!(m.variants[0].quant, "MXFP4");
+        assert!(m.variants[0].file_glob.contains("MXFP4"));
+        assert!(
+            m.variants[0].size_mb > 11_000,
+            "the real 20B file is ~11.3 GiB"
+        );
+    }
+
+    #[test]
     fn rejects_catalog_with_shrinking_floors() {
         let mut cat = Catalog::embedded().unwrap();
         let m = cat
@@ -487,10 +502,10 @@ mod tests {
     #[test]
     fn variant_within_picks_best_fitting() {
         let cat = Catalog::embedded().unwrap();
-        let m = cat.get("gpt-oss-20b").unwrap();
-        let tight = m.variant_within(7 * 1024 * 1024 * 1024);
-        assert_eq!(tight.quant, "IQ2_XXS");
-        let loose = m.variant_within(20 * 1024 * 1024 * 1024);
+        let m = cat.get("qwen2.5-7b-instruct").unwrap();
+        let tight = m.variant_within(3500 * 1024 * 1024);
+        assert_eq!(tight.quant, "IQ3_XS");
+        let loose = m.variant_within(5000 * 1024 * 1024);
         assert_eq!(loose.quant, "Q4_K_M");
         // Below every variant we still return the smallest instead of panicking.
         let none = m.variant_within(1);

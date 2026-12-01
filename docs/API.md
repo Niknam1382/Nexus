@@ -104,7 +104,7 @@ Example: 128K requested on the reference T0 laptop
   "model_id": "gpt-oss-20b",
   "ctx": 65536,
   "ctx_requested": 131072,
-  "quant": "IQ3_XXS",
+  "quant": "MXFP4",
   "fell_back": true,
   "warnings": [
     {

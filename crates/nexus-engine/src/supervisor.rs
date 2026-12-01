@@ -27,7 +27,7 @@ use nexus_core::plan::{plan as plan_model, Plan, PlanRequest};
 use crate::args::{build_args, format_args, LaunchRequest};
 use crate::error::{EngineError, Result};
 use crate::prefetch::spawn_background_warm;
-use crate::process::{probe_health, resolve_binary, EngineProcess};
+use crate::process::{actual_context, probe_health, resolve_binary, EngineProcess};
 
 /// Give up after this many consecutive failures and wait for the user.
 const MAX_ATTEMPTS: u32 = 4;
@@ -272,10 +272,24 @@ async fn actor(
                     let port = p.port;
                     let pid = p.pid;
                     let tail = p.log_tail(12);
+                    // The engine may have clamped the context (llama.cpp caps `-c` at
+                    // the model's training window). Report what it actually allocated,
+                    // because every later decision — and the UI — trusts this number.
+                    let actual_ctx = actual_context(port).await;
+                    if let Some(actual) = actual_ctx {
+                        if actual < current.plan.ctx {
+                            tracing::warn!(
+                                planned = current.plan.ctx,
+                                actual,
+                                "engine clamped the context below the plan"
+                            );
+                        }
+                    }
                     mark(&status, |s| {
                         s.state = EngineState::Ready;
                         s.port = Some(port);
                         s.pid = Some(pid);
+                        s.ctx = Some(actual_ctx.unwrap_or(current.plan.ctx));
                         s.kv = Some(current.plan.kv.as_str().to_string());
                         s.generation = generation;
                         s.restarts = 0;

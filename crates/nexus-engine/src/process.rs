@@ -145,6 +145,35 @@ impl EngineProcess {
         ring.iter().rev().take(n).rev().cloned().collect::<Vec<_>>()
     }
 
+    /// Why the engine died, in the terms a user can act on.
+    ///
+    /// llama.cpp prints a lot of INFO lines before it fails, so a plain tail can
+    /// report something useless ("common_params_print_info: verbosity") and hide the
+    /// real cause. Prefer the lines that actually say something went wrong.
+    pub fn failure_detail(&self) -> String {
+        let ring = self.log.lock().expect("log ring poisoned");
+        let errors: Vec<String> = ring
+            .iter()
+            .filter(|line| is_error_line(line))
+            .rev()
+            .take(6)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .cloned()
+            .collect();
+        if !errors.is_empty() {
+            return errors.join(" | ");
+        }
+        ring.iter()
+            .rev()
+            .take(14)
+            .rev()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" | ")
+    }
+
     pub fn looks_like_oom(&self) -> Option<String> {
         let ring = self.log.lock().expect("log ring poisoned");
         for line in ring.iter() {
@@ -170,7 +199,10 @@ impl EngineProcess {
 
         loop {
             if let Some(code) = self.try_exit_code() {
-                let detail = self.log_tail(14).join(" | ");
+                // Give the log readers a moment to drain the pipe: the error that
+                // explains the exit is usually the last thing written.
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                let detail = self.failure_detail();
                 if let Some(oom) = self.looks_like_oom() {
                     return Err(EngineError::OutOfMemory(oom));
                 }
@@ -183,7 +215,7 @@ impl EngineProcess {
                 }
             }
             if Instant::now() >= deadline {
-                let detail = self.log_tail(14).join(" | ");
+                let detail = self.failure_detail();
                 if let Some(oom) = self.looks_like_oom() {
                     return Err(EngineError::OutOfMemory(oom));
                 }
@@ -223,6 +255,51 @@ impl Drop for EngineProcess {
 pub fn oom_marker(line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
     OOM_MARKERS.iter().any(|m| lower.contains(m))
+}
+
+/// True for a llama.cpp line that reports a failure.
+///
+/// Its log format is `0.00.071.481 E llama_init_from_model: …` for errors, against
+/// `… I …` / `… W …` for noise, and argparse failures arrive as plain
+/// `error: invalid argument: --mmap`.
+pub fn is_error_line(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    line.split_whitespace().nth(1) == Some("E")
+        || lower.contains("error:")
+        || lower.contains("failed")
+        || oom_marker(&lower)
+}
+
+/// The context length the engine actually gave a request slot.
+///
+/// llama.cpp silently clamps `-c` to the model's training window (it only says so
+/// in its log), so the plan's context is a request, not a fact. `/props` is the
+/// fact. Verified against build 12870: a 128-token training window with `-c 2048`
+/// runs with `n_ctx: 128` per slot.
+pub async fn actual_context(port: u16) -> Option<u32> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_millis(1_500))
+        .build()
+        .ok()?;
+    let body = client
+        .get(format!("http://127.0.0.1:{port}/props"))
+        .send()
+        .await
+        .ok()?
+        .text()
+        .await
+        .ok()?;
+    parse_props_ctx(&body)
+}
+
+/// Pull `default_generation_settings.n_ctx` out of a `/props` response.
+pub fn parse_props_ctx(body: &str) -> Option<u32> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let n = v
+        .get("default_generation_settings")?
+        .get("n_ctx")?
+        .as_u64()?;
+    u32::try_from(n).ok().filter(|n| *n > 0)
 }
 
 /// Probe an already-running engine (used by `nexus doctor` and the API).
@@ -366,6 +443,35 @@ mod tests {
         assert!(oom_marker("CUDA error: out of memory"));
         assert!(oom_marker("llama_model_load: insufficient memory"));
         assert!(!oom_marker("llama_model_loader: loaded meta data"));
+    }
+
+    #[test]
+    fn props_ctx_is_read_from_the_engine() {
+        assert_eq!(
+            parse_props_ctx(r#"{"default_generation_settings":{"n_ctx":128},"total_slots":1}"#),
+            Some(128)
+        );
+        assert_eq!(parse_props_ctx("{}"), None);
+        assert_eq!(
+            parse_props_ctx(r#"{"default_generation_settings":{"n_ctx":0}}"#),
+            None,
+            "zero means the engine is not ready to answer; not a context"
+        );
+    }
+
+    #[test]
+    fn error_lines_win_over_info_noise() {
+        assert!(is_error_line(
+            "0.00.071.481 E llama_init_from_model: K cache type q8_0 with block size 32 does not divide n_embd_head_k=48"
+        ));
+        assert!(is_error_line("error: invalid argument: --mmap"));
+        assert!(is_error_line(
+            "srv    load_model: failed to create_context with model"
+        ));
+        assert!(!is_error_line(
+            "0.00.028.221 I cmn  common_param: common_params_print_info: verbosity"
+        ));
+        assert!(!is_error_line("0.00.100.000 W srv  some benign warning"));
     }
 
     #[test]

@@ -65,8 +65,8 @@ AppImage needs FUSE; on systems without it:
 ## 3. First run
 
 1. Open Nexus. The hardware panel shows the detected tier (T0–T3).
-2. The recommended model is preselected (on a 4 GB card: `gpt-oss-20b`, IQ3_XXS,
-   64K context).
+2. The recommended model is preselected (on a 4 GB card: `gpt-oss-20b` MXFP4,
+   an 11.3 GiB download, 64K context).
 3. Press **Download**. Downloads are ranged and resumable — interrupt it, press
    Download again, it continues from the byte it stopped at.
 4. Press **Load model**. First load of a large model takes a while (expert

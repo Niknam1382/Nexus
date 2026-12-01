@@ -72,6 +72,8 @@ pub enum WarningCode {
     ContextReduced,
     /// Requested context exceeded the model's native window.
     ContextCapped,
+    /// Quantized KV cache is not legal for this model's head size; f16 is used.
+    KvFallback,
     /// Integrated GPU: VRAM is shared system memory.
     SharedVram,
     /// Fewer experts pinned in VRAM than requested by the pinning policy.
@@ -621,6 +623,27 @@ pub fn plan(hw: &HardwareInfo, cat: &Catalog, req: &PlanRequest) -> Result<Plan>
     let variant = choose_variant(hw, model, req);
 
     let mut pre = Vec::new();
+
+    // llama.cpp stores the KV cache in blocks of 32 values, so a quantized cache
+    // needs a head size that is a multiple of 32. Model families with an odd
+    // head_dim fail inside llama-server ("block size 32 does not divide
+    // n_embd_head_k") two processes deep; decide it here instead.
+    let req = {
+        let mut r = req.clone();
+        if r.kv != KvType::F16 && model.head_dim % 32 != 0 {
+            pre.push(Warning::new(
+                WarningCode::KvFallback,
+                Severity::Info,
+                format!(
+                    "{} has a {}-value head; quantized KV blocks need a multiple of 32, so the cache stays f16",
+                    model.name, model.head_dim
+                ),
+            ));
+            r.kv = KvType::F16;
+        }
+        r
+    };
+
     let requested = req.ctx.min(model.native_ctx).max(1024);
     if req.ctx > model.native_ctx {
         pre.push(Warning::new(
@@ -651,7 +674,7 @@ pub fn plan(hw: &HardwareInfo, cat: &Catalog, req: &PlanRequest) -> Result<Plan>
     // silently streaming half the model from disk.
     for allow_stream in [false, true] {
         for ctx in candidates.iter().copied() {
-            match try_place(hw, model, variant, ctx, req, allow_stream) {
+            match try_place(hw, model, variant, ctx, &req, allow_stream) {
                 Ok(mut placement) => {
                     let (tok_s, ttft) = estimate(hw, model, variant, ctx, &placement);
                     let mut warnings = pre.clone();
@@ -873,15 +896,19 @@ mod tests {
     }
 
     #[test]
-    fn t0_recommends_gpt_oss_20b_iq3_at_64k() {
+    fn t0_recommends_gpt_oss_20b_mxfp4_at_64k() {
         let hw = t0();
         let rec = recommend(&hw, &cat(), 65_536);
         assert_eq!(rec.tier, Tier::T0);
         assert_eq!(rec.best.as_deref(), Some("gpt-oss-20b"));
         let plan = rec.best_plan().expect("recommendation must carry a plan");
-        assert_eq!(plan.quant, "IQ3_XXS", "T0 tier policy selects IQ3");
+        // gpt-oss only ships as MXFP4: there is no IQ3 build of it to prefer.
+        assert_eq!(plan.quant, "MXFP4", "T0 tier policy selects MXFP4");
         assert_eq!(plan.ctx, 65_536);
-        assert!(!plan.disk_streaming, "20B IQ3 must fit in 16 GB RAM");
+        assert!(
+            !plan.disk_streaming,
+            "20B MXFP4 must fit resident in 16 GB RAM"
+        );
         assert!(plan.n_gpu_layers > 0);
         assert!(
             plan.n_cpu_moe > 0,
@@ -959,21 +986,35 @@ mod tests {
 
     #[test]
     fn kv_quantization_shrinks_the_plan() {
-        let hw = t0();
+        // Measured on a machine with headroom, where the context does not have to
+        // move: same 64K, roughly half the cache. (On T0 the f16 cache instead
+        // triggers the resident-first ladder — 32K resident beats 64K streamed —
+        // so comparing raw kv_mb there would compare different contexts.)
+        let hw =
+            HardwareInfo::synthetic(Tier::T3, 24_576, 65_536, "RTX 4090", 60.0, DiskKind::Nvme);
         let mut q8 = PlanRequest::new("gpt-oss-20b", 65_536);
-        q8.variant = Some("IQ3_XXS".into());
+        q8.variant = Some("MXFP4".into());
         let mut f16 = q8.clone();
         f16.kv = KvType::F16;
         let p8 = plan(&hw, &cat(), &q8).unwrap();
         let p16 = plan(&hw, &cat(), &f16).unwrap();
+        assert_eq!(p8.ctx, 65_536);
+        assert_eq!(p16.ctx, 65_536);
         assert!(p8.kv_mb < p16.kv_mb);
+        // A gigabyte-class saving at 64K, not a rounding error.
+        assert!(
+            p16.kv_mb - p8.kv_mb > 1000,
+            "q8 must save >1 GiB at 64K: {} vs {}",
+            p8.kv_mb,
+            p16.kv_mb
+        );
     }
 
     #[test]
     fn aggressive_pinning_pins_more_experts_than_conservative() {
         let hw = HardwareInfo::synthetic(Tier::T2, 16384, 65_536, "RTX 4080", 50.0, DiskKind::Nvme);
         let mut cons = PlanRequest::new("gpt-oss-20b", 65_536);
-        cons.variant = Some("Q4_K_M".into());
+        cons.variant = Some("MXFP4".into());
         cons.pinning = PinningAggressiveness::Conservative;
         let mut aggr = cons.clone();
         aggr.pinning = PinningAggressiveness::Aggressive;
@@ -1012,6 +1053,29 @@ mod tests {
             "32 GB RAM + 24 GB VRAM should hold IQ2"
         );
         assert!(plan.estimated_tok_s >= 1.0);
+    }
+
+    #[test]
+    fn odd_head_dim_falls_back_to_f16_kv() {
+        // A real case: an imported GGUF with head_dim 48 made llama-server die with
+        // "K cache type q8_0 with block size 32 does not divide n_embd_head_k=48".
+        let mut cat = cat();
+        let m = cat
+            .models
+            .iter_mut()
+            .find(|m| m.id == "gpt-oss-20b")
+            .unwrap();
+        m.head_dim = 48;
+        let plan = plan(&t0(), &cat, &PlanRequest::new("gpt-oss-20b", 8_192)).unwrap();
+        assert_eq!(
+            plan.kv,
+            KvType::F16,
+            "must not plan a KV type llama.cpp rejects"
+        );
+        assert!(plan
+            .warnings
+            .iter()
+            .any(|w| w.code == WarningCode::KvFallback));
     }
 
     #[test]
