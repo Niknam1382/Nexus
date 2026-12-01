@@ -39,8 +39,8 @@ downloading, and every UI path a user touches was exercised against a real
    download progress mixing units (`2 MB / 2.33 GB` → `0.00 / 2.33 GB`), and a
    model card still offering **Download** while that file was already
    downloading (now shows `Downloading 12%`). All verified in the browser.
-   `origin` was already `https://github.com/Niknam1382/Nexus.git`; the push is the
-   remaining step (no `gh` CLI here, so it needs cached credentials).
+   `origin` was already `https://github.com/Niknam1382/Nexus.git`. **Pushed:**
+   `606ddf5..dd64e32 main -> main`, tracking set to `origin/main`.
 
 ## Done in Last Session
 
