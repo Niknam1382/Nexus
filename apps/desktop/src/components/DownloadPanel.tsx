@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { DownloadProgress, LocalModels } from "../types";
-import { fmtBytes, fmtEta, fmtSpeed } from "../format";
+import { fmtBytes, fmtEta, fmtPair, fmtSpeed, displayPath } from "../format";
 import { api } from "../api";
 
 interface Props {
@@ -78,12 +78,12 @@ export default function DownloadPanel({ local, downloads, onRefresh, onImported,
 
       <div className="panel-body">
         <div className="dir-row">
-          <code title={local?.models_dir ?? ""}>{local?.models_dir ?? "—"}</code>
+          <code title={displayPath(local?.models_dir)}>{displayPath(local?.models_dir)}</code>
           <button
             type="button"
             className="ghost small"
             onClick={() => {
-              if (local) void navigator.clipboard.writeText(local.models_dir);
+              if (local) void navigator.clipboard.writeText(displayPath(local.models_dir));
             }}
           >
             Copy
@@ -111,8 +111,7 @@ export default function DownloadPanel({ local, downloads, onRefresh, onImported,
                   </div>
                   <div className="dl-meta mono">
                     <span>
-                      {fmtBytes(d.downloaded)}
-                      {total > 0 ? ` / ${fmtBytes(total)}` : ""}
+                      {total > 0 ? fmtPair(d.downloaded, total) : fmtBytes(d.downloaded)}
                     </span>
                     <span>
                       {d.state === "downloading"

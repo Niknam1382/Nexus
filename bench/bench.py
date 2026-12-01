@@ -187,7 +187,35 @@ def stream_once(
 
 
 def engine_status(base: str) -> Dict[str, Any]:
-    return http_json(base, "/v1/engine", timeout=10).get("engine", {})
+    """The `engine` block of `/v1/engine`.
+
+    A 502 while the engine is restarting is not an error here: it is the state we
+    are trying to observe.
+    """
+    try:
+        return http_json(base, "/v1/engine", timeout=10).get("engine", {})
+    except (urllib.error.URLError, OSError, ValueError):
+        return {}
+
+
+def wait_down(base: str, generation_before: int, timeout_s: float = 30.0) -> float:
+    """Wait until the engine that was just killed is really gone.
+
+    Without this, `wait_ready` answers instantly: for a few hundred milliseconds
+    after `taskkill` the supervisor still reports the old engine as ready, so the
+    measurement reports a ~0 s restart and then trips over the 502 that follows.
+    """
+    started = time.perf_counter()
+    while time.perf_counter() - started < timeout_s:
+        status = engine_status(base)
+        if not status:
+            return time.perf_counter() - started
+        if status.get("state") != "ready":
+            return time.perf_counter() - started
+        if status.get("generation", 0) > generation_before:
+            return time.perf_counter() - started
+        time.sleep(0.05)
+    raise TimeoutError("engine never went down after the kill")
 
 
 def wait_ready(base: str, timeout_s: float) -> float:
@@ -258,8 +286,11 @@ def measure_recovery(base: str, model: str, session: str) -> Dict[str, Any]:
     killed_at = time.perf_counter()
     kill_pid(int(pid))
 
-    # Wait for the supervisor to relaunch and become ready again.
+    # Measure kill → gone → relaunched → healthy, so the number is the recovery the
+    # user experiences, not the time until some stale status line changes.
+    down_s = wait_down(base, generation_before)
     ready_after = wait_ready(base, timeout_s=120.0)
+    total_s = time.perf_counter() - killed_at
     generation_after = engine_status(base).get("generation", 0)
 
     # The agent session must survive: the same X-Nexus-Session id is replayed.
@@ -272,7 +303,8 @@ def measure_recovery(base: str, model: str, session: str) -> Dict[str, Any]:
     )
 
     return {
-        "restart_seconds": round(ready_after, 2),
+        "restart_seconds": round(total_s, 2),
+        "down_seconds": round(down_s, 2),
         "generation_before": generation_before,
         "generation_after": generation_after,
         "generation_bumped": generation_after > generation_before,

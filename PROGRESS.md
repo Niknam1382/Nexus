@@ -5,20 +5,61 @@
 
 ## Current Phase
 
-**Phase 8 — accepted against a real `llama-server`, except the headline
-throughput run, which is blocked by this machine's network (~19-26 h for the
-11.3 GiB model, measured below).**
+**Phase 8 — acceptance run prepared and in flight.** The 11.3 GiB model is
+downloading on the D: drive as a detached process (see below), the CUDA engine is
+downloading, and every UI path a user touches was exercised against a real
+`llama-server` last session.
 
-The orchestration is no longer theoretical: Nexus spawned a real llama.cpp
-(b12870 / v1.1.0-dev), streamed completions through its OpenAI proxy, served a
-resumable HF download, and reported the engine's real state. Four bugs that only
-appear against a real engine were found and fixed (below).
+**Three hardware tasks from this session, exact status:**
+
+1. **Model path on D: + background download — DONE (download in progress).**
+   `%APPDATA%\Nexus\config.json` now pins
+   `models_dir = D:/GitHub Desktop/Nexus/.local-data/models` (C: has 9.5 GB free,
+   the model is 11.3 GiB). Verified with `nexus doctor`, which prints
+   `models D:/GitHub Desktop/Nexus/.local-data/models`.
+   The download itself runs **detached** (a separate OS process, not a child of
+   this session): `target\debug\nexus.exe download gpt-oss-20b`, pid 18304,
+   progress in `.local-data\logs\download-20b.log`. It is the product's own
+   resumable downloader, so re-running the command — or pressing Download in the
+   UI — continues the existing `.part` rather than restarting.
+   Measured throughput here is ~0.1 MB/s, so expect **~24 h**; it does not block
+   anything else.
+2. **CUDA engine — DOWNLOADING, not yet wired up.** A detached PowerShell job
+   (`%TEMP%\nexus-cuda-setup.ps1`) fetches `llama-b12870-bin-win-cuda-12.4-x64.zip`
+   and `cudart-llama-bin-win-cuda-12.4-x64.zip` (727 MB together) into
+   `%TEMP%\nexus-cuda`, expands both into `.local-data\llama-cuda\`, then writes
+   `llama-server.exe --list-devices` to `.local-data\logs\cuda-devices.txt` and
+   drops a `cuda-setup.done` marker. `config.json` already points
+   `llama_server` at `.local-data/llama-cuda/llama-server.exe`, so Nexus picks the
+   GPU build up as soon as the file lands — no further change needed.
+   **Until then the GPU path is unverified**, and the live tests still run on the
+   CPU build via `NEXUS_LLAMA_SERVER`.
+3. **UI fixes + GitHub — UI DONE, push pending.** Fixed this session: mixed path
+   separators everywhere the models folder is shown (`D:/…/.local-data\models`),
+   download progress mixing units (`2 MB / 2.33 GB` → `0.00 / 2.33 GB`), and a
+   model card still offering **Download** while that file was already
+   downloading (now shows `Downloading 12%`). All verified in the browser.
+   `origin` was already `https://github.com/Niknam1382/Nexus.git`; the push is the
+   remaining step (no `gh` CLI here, so it needs cached credentials).
 
 ## Done in Last Session
 
-Session 3 (2026-11-30 → 12-01). Goal was "prove ≥3 tok/s for gpt-oss-20b at 64K
-on this T0 laptop". The model could not be downloaded here, so the session turned
-into the first real end-to-end integration run — which found these bugs:
+Session 4 (2026-12-01). Three tasks: move the model path to D: and start the real
+download, get the CUDA engine, fix UI bugs and push.
+
+- **Paths:** `config.json` created with `models_dir` on D: (config, not code — the
+  shipped default stays `%APPDATA%\Nexus\models`, which is right for every other
+  user). `nexus doctor` confirms it is picked up.
+- **Detached jobs:** both long downloads are started with PowerShell
+  `Start-Process -WindowStyle Hidden`, so they survive this session and the
+  agent's shell. Verified they are really running (part file growing, curl alive,
+  process command lines checked with `Get-CimInstance`).
+- **UI:** added `displayPath()` and `fmtPair()` in `format.ts`, used by
+  `DownloadPanel` and `SettingsPanel`; `ModelGrid` now takes `downloads` and shows
+  live progress in place of the Download button. Verified live after restarting
+  the vite dev server (its file watcher had died, which is why an edit appeared
+  not to apply — worth remembering: a stale module looks like a logic bug).
+
 
 **Catalog was pointing at files that do not exist.** Every `hf_repo` was checked
 against the Hugging Face tree API:
@@ -97,29 +138,38 @@ llama-server --help                     compared flag-by-flag against args.rs
 
 ## Exact Next Step
 
-The headline acceptance is **not** blocked by the hardware — it is blocked by this
-machine's link. Measured: HF 127 KB/s, GitHub 228 KB/s, and four parallel range
-requests aggregate only 185 KB/s, so it is the connection, not per-stream
-throttling. 11.3 GiB at those rates is 19–26 hours.
+1. **Check the two detached jobs** (they run whether or not an agent is attached):
 
-On a normal connection, in order:
+   ```bash
+   tail -c 200 .local-data/logs/download-20b.log          # 0.0/12.1 GB → % done
+   ls .local-data/models/gpt-oss-20b-MXFP4.gguf.part      # bytes on disk
+   ls .local-data/cuda-setup.done                         # CUDA finished marker
+   cat .local-data/logs/cuda-devices.txt                  # must list the RTX 3050
+   ```
 
-```bash
-nexus download gpt-oss-20b          # resumable: re-running continues the .part
-python bench/bench.py --tier T0 --model gpt-oss-20b --ctx 65536 \
-    --load --assert-tok-s 3.0 --report bench/results/t0.json
-```
+2. **When the CUDA build lands, prove the GPU is actually used** before any
+   throughput claim: run `nexus doctor` (it must resolve `llama-server` from
+   `.local-data/llama-cuda/`), then load the model and read the engine log for a
+   CUDA backend line and a non-zero VRAM reservation. A CPU fallback looks the
+   same from the API, so this has to be read from the log.
 
-The plan to beat is `-ngl 24 -ncmoe 24/24` (all experts on the CPU), 3.1 GB VRAM
-+ 11.5 GB RAM at 64K, 4.8 tok/s modelled. If it misses 3 tok/s, tune in this
-order and re-measure: `-ncmoe` ±2 → `--n-cpu-moe` split → threads = P-core count →
-`-b`/`-ub` → `--load-mode mlock` (only if fully resident). Note that a GPU backend
-(`--load-mode` + `-ngl`) is worth 2-3x over the CPU build used for the smoke test;
-install the CUDA build (`llama-b*-bin-win-cuda-12.4-x64.zip` + matching
-`cudart-*.zip`) for the real run.
+3. **When the model finishes** (the downloader verifies the GGUF header and writes
+   the manifest entry):
 
-Then: 120B streaming (`--tier T2 --assert-tok-s 1.0`), `--recovery`, fill the
-README table, and let CI produce the installers.
+   ```bash
+   python bench/bench.py --tier T0 --model gpt-oss-20b --ctx 65536 \
+       --load --assert-tok-s 3.0 --report bench/results/t0.json
+   ```
+
+   The plan to beat is `-ngl 24 -ncmoe 24/24` (all experts on the CPU), 3.1 GB VRAM
+   + 11.5 GB RAM at 64K, 4.8 tok/s modelled. If it misses 3 tok/s, tune in this
+   order and re-measure: `-ncmoe` ±2 → `--n-cpu-moe` split → threads = P-core count
+   → `-b`/`-ub` → `--load-mode mlock` (only if fully resident).
+
+4. **Push** (if this session could not): `git push -u origin <branch>`.
+
+5. Then: 120B streaming (`--tier T2 --assert-tok-s 1.0`), `--recovery`, fill the
+   README table, and let CI produce the installers.
 
 ## Known Issues
 

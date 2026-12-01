@@ -28,6 +28,28 @@ export function fmtSpeed(bytesPerSec: number): string {
   return `${(bytesPerSec / 1024 ** 2).toFixed(1)} MB/s`;
 }
 
+/** Show one pair of byte counts in the same unit, so "0.00 / 2.33 GB" never reads
+ *  as "2 MB / 2.33 GB". */
+export function fmtPair(done: number, total: number): string {
+  if (total >= 1024 ** 3) {
+    const gb = (n: number) => (n / 1024 ** 3).toFixed(2);
+    return `${gb(done)} / ${gb(total)} GB`;
+  }
+  if (total >= 1024 ** 2) {
+    const mb = (n: number) => String(Math.round(n / 1024 ** 2));
+    return `${mb(done)} / ${mb(total)} MB`;
+  }
+  return `${done} / ${total} B`;
+}
+
+/** One separator style for paths: Windows reports `%APPDATA%\Nexus` but the data
+ *  dir we build from an env var keeps its forward slashes, which used to render as
+ *  `D:/GitHub Desktop/Nexus/.local-data\models`. */
+export function displayPath(path: string | null | undefined): string {
+  if (!path) return "—";
+  return path.replace(/\\/g, "/");
+}
+
 export function fmtTokS(tokPerSec: number): string {
   return `${tokPerSec.toFixed(1)} tok/s`;
 }

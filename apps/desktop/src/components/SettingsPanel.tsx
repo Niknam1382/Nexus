@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { KvType, Pinning, Settings, SystemInfo } from "../types";
 import { api } from "../api";
+import { displayPath } from "../format";
 
 interface Props {
   settings: Settings;
@@ -132,10 +133,10 @@ export default function SettingsPanel({ settings, onChange, system, onNotice, on
           <div className="inline">
             <input
               type="text"
-              value={modelsDir}
+              value={displayPath(modelsDir)}
               onChange={(e) => setModelsDir(e.target.value)}
               spellCheck={false}
-              title={modelsDir}
+              title={displayPath(modelsDir)}
             />
             <button type="button" className="ghost small" onClick={() => void saveModelsDir()} disabled={saving}>
               Save
@@ -150,7 +151,7 @@ export default function SettingsPanel({ settings, onChange, system, onNotice, on
         <dl className="mini">
           <div>
             <dt>Config</dt>
-            <dd className="mono">{system?.data_dir ?? "—"}</dd>
+            <dd className="mono">{displayPath(system?.data_dir)}</dd>
           </div>
           <div>
             <dt>Engine port</dt>

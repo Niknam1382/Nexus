@@ -1,4 +1,4 @@
-import type { CatalogResponse, EngineResponse, LocalModels, ModelSpec } from "../types";
+import type { CatalogResponse, DownloadProgress, EngineResponse, LocalModels, ModelSpec } from "../types";
 import { fmtCtx, fmtMb, fmtParams, fmtTokS } from "../format";
 
 interface Props {
@@ -8,6 +8,7 @@ interface Props {
   loadingId: string | null;
   engine: EngineResponse | null;
   ctx: number;
+  downloads: DownloadProgress[];
   onSelect: (id: string) => void;
   onLoad: (id: string) => void;
   onDownload: (id: string) => void;
@@ -27,6 +28,7 @@ function Card({
   selected,
   loaded,
   loading,
+  progress,
   onSelect,
   onLoad,
   onDownload,
@@ -37,6 +39,7 @@ function Card({
   selected: boolean;
   loaded: boolean;
   loading: boolean;
+  progress: DownloadProgress | undefined;
   onSelect: () => void;
   onLoad: () => void;
   onDownload: () => void;
@@ -125,6 +128,16 @@ function Card({
           >
             {loading ? "Loading…" : "Load model"}
           </button>
+        ) : progress ? (
+          // A download is already moving: show where it is instead of offering a
+          // button that would queue the same file again.
+          <span className="downloading mono">
+            {progress.state === "verifying"
+              ? "Verifying…"
+              : progress.total
+                ? `Downloading ${Math.floor((progress.downloaded / progress.total) * 100)}%`
+                : "Downloading…"}
+          </span>
         ) : (
           <button
             type="button"
@@ -149,6 +162,7 @@ export default function ModelGrid({
   selected,
   loadingId,
   engine,
+  downloads,
   onSelect,
   onLoad,
   onDownload,
@@ -165,6 +179,12 @@ export default function ModelGrid({
   }
 
   const byId = new Map(catalog.recommendation.map((c) => [c.model_id, c]));
+  const inFlight = new Map<string, DownloadProgress>();
+  for (const d of downloads) {
+    if (d.state === "downloading" || d.state === "verifying" || d.state === "queued") {
+      inFlight.set(d.file.split(":")[0], d);
+    }
+  }
   const loadedId = engine?.engine.state === "ready" ? engine.engine.model_id : null;
   const ordered = catalog.recommendation
     .map((c) => catalog.models.find((m) => m.id === c.model_id))
@@ -189,6 +209,7 @@ export default function ModelGrid({
               selected={selected === model.id}
               loaded={loadedId === model.id}
               loading={loadingId === model.id}
+              progress={inFlight.get(model.id)}
               onSelect={() => onSelect(model.id)}
               onLoad={() => onLoad(model.id)}
               onDownload={() => onDownload(model.id)}

@@ -349,6 +349,7 @@ export default function App() {
             loadingId={loadingId}
             engine={engine}
             ctx={ctx}
+            downloads={downloads}
             onSelect={setSelected}
             onLoad={(id) => void loadModel(id)}
             onDownload={(id) => void downloadModel(id)}

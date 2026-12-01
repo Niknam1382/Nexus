@@ -815,6 +815,11 @@ button:disabled {
   font-family: var(--mono);
 }
 
+.downloading {
+  font-size: 11px;
+  color: var(--warn);
+}
+
 .on-disk {
   font-size: 10.5px;
   color: var(--faint);
