@@ -17,11 +17,15 @@ downloading, and every UI path a user touches was exercised against a real
    `models_dir = D:/GitHub Desktop/Nexus/.local-data/models` (C: has 9.5 GB free,
    the model is 11.3 GiB). Verified with `nexus doctor`, which prints
    `models D:/GitHub Desktop/Nexus/.local-data/models`.
-   The download itself runs **detached** (a separate OS process, not a child of
-   this session): `target\debug\nexus.exe download gpt-oss-20b`, pid 18304,
-   progress in `.local-data\logs\download-20b.log`. It is the product's own
-   resumable downloader, so re-running the command — or pressing Download in the
-   UI — continues the existing `.part` rather than restarting.
+   The download runs **detached** (a separate OS process, started with PowerShell
+   `Start-Process -WindowStyle Hidden`) under a self-restarting wrapper,
+   `%TEMP%\nexus-download-loop.ps1`: it runs `nexus download gpt-oss-20b` and
+   re-runs it after any non-zero exit until it succeeds, so a dropped connection
+   or a killed process cannot silently end it. That wrapper is not paranoia — the
+   first, single-shot attempt died at 04:03 with nothing in its log and no error
+   (killed, not failed), and the loop's first attempt resumed the `.part` at
+   69 MB. Resume-on-restart is what makes a multi-day download survivable.
+   Progress: `.local-data\logs\download-20b.log`; the app shows it too (see 3).
    Measured throughout this session: **44.6 KB/s for the model, 37.6 KB/s for the
    CUDA zip while both run (~82 KB/s total)**. That was 127–228 KB/s per stream
    earlier in the day, so the link itself varies a lot. At 45 KB/s the model needs
@@ -63,6 +67,17 @@ download, get the CUDA engine, fix UI bugs and push.
   live progress in place of the Download button. Verified live after restarting
   the vite dev server (its file watcher had died, which is why an edit appeared
   not to apply — worth remembering: a stale module looks like a logic bug).
+- **A download started outside the server was invisible.** `GET
+  /v1/models/downloads` only knew about tasks inside its own process, so the
+  gpt-oss-20b card offered **Download** while a CLI download was writing that very
+  `.part` — and pressing it would have put two writers on one file. The endpoint
+  now also reports `.part` files on disk that no in-memory task owns, matched to a
+  catalog variant. The variant glob alone is not enough (the 120B entry's
+  `*MXFP4*.gguf` matches `gpt-oss-20b-MXFP4.gguf`), so the model id must appear in
+  the filename as well. Verified end to end: the card reads `Downloading 0%` and
+  the panel `gpt-oss-20b MXFP4 · downloading · 0.07 / 11.28 GB`. Speed and ETA
+  show `—` for these, because nothing samples them. Unit test:
+  `a_part_file_from_another_process_is_reported_as_a_download` (both models).
 
 
 **Catalog was pointing at files that do not exist.** Every `hf_repo` was checked
@@ -134,8 +149,8 @@ download start + progress, settings (KV select), plan preview. No console errors
 ```
 cargo fmt --all -- --check              clean
 cargo clippy --workspace --all-targets -- -D warnings    exit 0
-cargo test --workspace                  97 tests, 0 failed
-  nexus-core 42 · nexus-engine 23 · nexus-download 13 · nexus-api 11 + 8
+cargo test --workspace                  98 tests, 0 failed
+  nexus-core 42 · nexus-engine 23 · nexus-download 13 · nexus-api 12 + 8
 apps/desktop: tsc && vite build         exit 0
 llama-server --help                     compared flag-by-flag against args.rs
 ```
@@ -170,12 +185,19 @@ llama-server --help                     compared flag-by-flag against args.rs
    order and re-measure: `-ncmoe` ±2 → `--n-cpu-moe` split → threads = P-core count
    → `-b`/`-ub` → `--load-mode mlock` (only if fully resident).
 
-4. **Push** (if this session could not): `git push -u origin <branch>`.
+4. **Push** — done: `main` tracks `origin/main`, everything above is on GitHub.
 
 5. Then: 120B streaming (`--tier T2 --assert-tok-s 1.0`), `--recovery`, fill the
    README table, and let CI produce the installers.
 
 ## Known Issues
+
+- **`cargo build` fails with `failed to remove file ...\target\debug\nexus.exe`
+  while a download is running.** Windows locks a running image and the download
+  *is* `nexus.exe`. Until it finishes, build elsewhere
+  (`CARGO_TARGET_DIR=target-verify cargo build -p nexus-cli`) and run that copy;
+  the dev backend currently runs from `.local-data/bin/nexus.exe` for this reason.
+  `cargo test`/`cargo check` still work, because they never replace the binary.
 
 - **Throughput is still modelled, not measured.** No gpt-oss file fits through
   this connection. The harness itself is proven (numbers above are real

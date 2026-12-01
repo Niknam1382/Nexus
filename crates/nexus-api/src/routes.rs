@@ -519,8 +519,72 @@ async fn download(
 }
 
 async fn downloads(State(state): State<AppState>) -> Json<Value> {
-    let map = state.downloads.lock().await;
-    Json(json!({ "downloads": map.values().collect::<Vec<_>>() }))
+    let live: Vec<nexus_download::Progress> = {
+        let map = state.downloads.lock().await;
+        map.values().cloned().collect()
+    };
+    let handled: std::collections::HashSet<String> = live.iter().map(|p| p.file.clone()).collect();
+    let mut all = live;
+    all.extend(
+        external_partial_downloads(&state)
+            .into_iter()
+            .filter(|p| !handled.contains(&p.file)),
+    );
+    Json(json!({ "downloads": all }))
+}
+
+/// `.part` files on disk that no in-memory task owns.
+///
+/// They come from another process — `nexus download` in a terminal, or a server
+/// that was restarted mid-download. Reporting them keeps the UI honest: a model
+/// card must not offer "Download" for a file that is already 3 % on disk, and an
+/// interrupted download becomes visible without anyone having to remember it.
+fn external_partial_downloads(state: &AppState) -> Vec<nexus_download::Progress> {
+    scan_partial_downloads(&state.cfg.models_dir, &state.catalog)
+}
+
+fn scan_partial_downloads(
+    models_dir: &std::path::Path,
+    catalog: &nexus_core::catalog::Catalog,
+) -> Vec<nexus_download::Progress> {
+    let mut out = Vec::new();
+    let Ok(dir) = std::fs::read_dir(models_dir) else {
+        return out;
+    };
+    for entry in dir.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let Some(stem) = name.strip_suffix(".part") else {
+            continue;
+        };
+        let downloaded = entry.metadata().map(|m| m.len()).unwrap_or(0);
+        if downloaded == 0 {
+            continue;
+        }
+        // A variant's `file_glob` alone is not enough: the 120B entry's glob
+        // (`*MXFP4*.gguf`) also matches `gpt-oss-20b-MXFP4.gguf`. The model id
+        // has to appear in the filename as well.
+        let lowered = stem.to_ascii_lowercase();
+        let Some((model_id, variant)) = catalog.models.iter().find_map(|m| {
+            if !lowered.contains(&m.id.to_ascii_lowercase()) {
+                return None;
+            }
+            m.variants
+                .iter()
+                .find(|v| nexus_download::glob_match(&v.file_glob, stem))
+                .map(|v| (m.id.clone(), v))
+        }) else {
+            continue;
+        };
+        out.push(nexus_download::Progress {
+            file: format!("{model_id}:{}", variant.quant),
+            downloaded,
+            total: Some(variant.size_mb * 1024 * 1024),
+            bytes_per_sec: 0.0,
+            state: nexus_download::DownloadState::Downloading,
+            error: None,
+        });
+    }
+    out
 }
 
 #[derive(Debug, Deserialize)]
@@ -594,5 +658,46 @@ mod tests {
         assert_eq!(bearer(&headers).as_deref(), Some("abc"));
         headers.insert(header::AUTHORIZATION, "abc".parse().unwrap());
         assert!(bearer(&headers).is_none());
+    }
+
+    #[test]
+    fn a_part_file_from_another_process_is_reported_as_a_download() {
+        let dir = std::env::temp_dir().join(format!("nexus-partials-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("gpt-oss-20b-MXFP4.gguf.part"), vec![0u8; 4096]).unwrap();
+        std::fs::write(dir.join("gpt-oss-120b-MXFP4.gguf.part"), vec![0u8; 8192]).unwrap();
+        // Unrelated files, and an empty .part, are not downloads.
+        std::fs::write(dir.join("notes.txt"), b"x").unwrap();
+        std::fs::write(dir.join("Qwen3-4B-Q4_K_M.gguf.part"), b"").unwrap();
+
+        let catalog = nexus_core::catalog::Catalog::load_effective();
+        let found = scan_partial_downloads(&dir, &catalog);
+
+        assert_eq!(found.len(), 2, "the two gpt-oss .part files have bytes");
+        let mut keys: Vec<&str> = found.iter().map(|p| p.file.as_str()).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["gpt-oss-120b:MXFP4", "gpt-oss-20b:MXFP4"]);
+        let p = found
+            .iter()
+            .find(|p| p.file == "gpt-oss-20b:MXFP4")
+            .unwrap();
+        // The key must look like a live task's key, or the UI cannot match it
+        // back to the model card.
+        assert_eq!(p.file, "gpt-oss-20b:MXFP4");
+        assert_eq!(p.downloaded, 4096);
+        let spec = catalog
+            .models
+            .iter()
+            .find(|m| m.id == "gpt-oss-20b")
+            .unwrap();
+        let variant = spec.variants.iter().find(|v| v.quant == "MXFP4").unwrap();
+        assert_eq!(p.total, Some(variant.size_mb * 1024 * 1024));
+        assert!(matches!(
+            p.state,
+            nexus_download::DownloadState::Downloading
+        ));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
