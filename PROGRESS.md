@@ -22,8 +22,12 @@ downloading, and every UI path a user touches was exercised against a real
    progress in `.local-data\logs\download-20b.log`. It is the product's own
    resumable downloader, so re-running the command — or pressing Download in the
    UI — continues the existing `.part` rather than restarting.
-   Measured throughput here is ~0.1 MB/s, so expect **~24 h**; it does not block
-   anything else.
+   Measured throughout this session: **44.6 KB/s for the model, 37.6 KB/s for the
+   CUDA zip while both run (~82 KB/s total)**. That was 127–228 KB/s per stream
+   earlier in the day, so the link itself varies a lot. At 45 KB/s the model needs
+   **~74 h**; alone at the combined rate, **~40 h**. Re-running the command — or
+   pressing Download in the UI — resumes the `.part`, so it can be spread over
+   days. It does not block anything else.
 2. **CUDA engine — DOWNLOADING, not yet wired up.** A detached PowerShell job
    (`%TEMP%\nexus-cuda-setup.ps1`) fetches `llama-b12870-bin-win-cuda-12.4-x64.zip`
    and `cudart-llama-bin-win-cuda-12.4-x64.zip` (727 MB together) into
