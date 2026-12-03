@@ -1,5 +1,5 @@
 import type { CatalogResponse, DownloadProgress, EngineResponse, LocalModels, ModelSpec } from "../types";
-import { fmtCtx, fmtMb, fmtParams, fmtTokS } from "../format";
+import { fmtCtx, fmtMb, fmtParams, fmtSpeed, fmtEta } from "../format";
 
 interface Props {
   catalog: CatalogResponse | null;
@@ -46,7 +46,7 @@ function Card({
 }) {
   const status = choice?.status ?? "TooBig";
   const plan = choice?.plan ?? null;
-  const quant = plan?.quant ?? model.variants[0]?.quant ?? "?";
+  const quant = plan?.quant ?? model.variants.find((v) => v.quant)?.quant ?? "?";
   const sizeMb = model.variants.find((v) => v.quant === quant)?.size_mb ?? 0;
 
   return (
@@ -73,20 +73,19 @@ function Card({
       <div className="card-meta">
         <span className="chip">{quant}</span>
         <span className="chip">{fmtMb(sizeMb)}</span>
-        {model.arch === "moe" ? (
+        {model.arch === "moe" && (
           <span className="chip">{model.experts_per_tok}/{model.n_experts} experts</span>
-        ) : null}
+        )}
         <span className="chip">{fmtCtx(model.native_ctx)} native</span>
       </div>
 
       {plan ? (
         <>
+
           <div className="card-rows">
             <div>
               <span>Speed</span>
-              <span className="mono">
-                {fmtTokS(plan.estimated_tok_s)} <em>est.</em>
-              </span>
+              <span className="mono">{plan.estimated_tok_s} <em>est.</em> tok/s</span>
             </div>
             <div>
               <span>Memory</span>
@@ -102,12 +101,17 @@ function Card({
               </span>
             </div>
           </div>
-          {plan.disk_streaming ? (
+          {plan.disk_streaming && (
             <div className="flag warn">Streams expert weights from disk</div>
-          ) : null}
-          {plan.experimental && !plan.disk_streaming ? (
+          )}
+          {plan.experimental && !plan.disk_streaming && (
             <div className="flag warn">Below the speed floor — usable, but slow</div>
-          ) : null}
+          )}
+
+          {plan.estimated_tok_s > 0 && plan.experimental && !plan.disk_streaming && (
+            <div className="flag warn">Below speed floor</div>
+          )}
+
         </>
       ) : (
         <p className="card-reason">{choice?.reason ?? "Not enough memory for this model."}</p>
@@ -135,7 +139,9 @@ function Card({
             {progress.state === "verifying"
               ? "Verifying…"
               : progress.total
-                ? `Downloading ${Math.floor((progress.downloaded / progress.total) * 100)}%`
+                ? progress.downloaded > 0
+                  ? `Downloading ${Math.floor((progress.downloaded / progress.total) * 100)}%`
+                  : `Downloading… ${progress.bytes_per_sec > 0 ? `at ${fmtSpeed(progress.bytes_per_sec)}` : ``}${fmtEta(progress.downloaded, progress.total, progress.bytes_per_sec)}`
                 : "Downloading…"}
           </span>
         ) : (

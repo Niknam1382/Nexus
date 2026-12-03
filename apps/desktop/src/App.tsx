@@ -37,6 +37,11 @@ function initialCtx(): number {
   return (CTX_OPTIONS as readonly number[]).includes(stored) ? stored : 65_536;
 }
 
+// Track speed for external downloads that report bytes_per_sec: 0.0
+// We sample the download size at each poll interval and compute speed client-side.
+type SpeedSample = { size: number; ts: number };
+const speedSamples = useRef<Map<string, SpeedSample>>(new Map());
+
 export default function App() {
   const [hw, setHw] = useState<Hardware | null>(null);
   const [system, setSystem] = useState<SystemInfo | null>(null);
@@ -130,8 +135,25 @@ export default function App() {
       try {
         const res = await api.downloads();
         if (!alive) return;
-        setDownloads(res.downloads);
-        if (res.downloads.some((d) => d.state === "done")) {
+        // Update speed samples from this poll interval and compute speed for external downloads
+        const now = Date.now();
+        const pollDownloads = res.downloads;
+        for (const d of pollDownloads) {
+          const existing = speedSamples.current.get(d.file);
+          if (existing) {
+            const dt = (now - existing.ts) / 1000; // seconds
+            if (dt > 0 && d.downloaded > existing.size) {
+              const speed = (d.downloaded - existing.size) / dt; // bytes/sec
+              if (d.bytes_per_sec <= 0) {
+                // Prefer backend speed if it's already non-zero; otherwise use client-computed
+                d.bytes_per_sec = speed;
+              }
+            }
+          }
+          speedSamples.current.set(d.file, { size: d.downloaded, ts: now });
+        }
+        setDownloads(pollDownloads);
+        if (pollDownloads.some((d) => d.state === "done")) {
           const models = await api.localModels();
           if (alive) setLocal(models);
         }
