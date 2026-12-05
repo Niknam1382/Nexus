@@ -1,0 +1,14 @@
+D:\GitHub Desktop\Nexus\target-debug\release\build\thiserror/8e4b9774bc34e5f8\out\thiserror-8e4b9774bc34e5f8.d: C:\Users\nik0228\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.21\src\lib.rs C:\Users\nik0228\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.21\src\aserror.rs C:\Users\nik0228\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.21\src\display.rs C:\Users\nik0228\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.21\src\var.rs C:\Users\nik0228\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.21\src\private.rs D:\GitHub\ Desktop\Nexus\target-debug\release\build\thiserror/8bf6dd7c978d239f\out/private.rs
+
+D:\GitHub Desktop\Nexus\target-debug\release\build\thiserror/8e4b9774bc34e5f8\out\libthiserror-8e4b9774bc34e5f8.rlib: C:\Users\nik0228\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.21\src\lib.rs C:\Users\nik0228\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.21\src\aserror.rs C:\Users\nik0228\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.21\src\display.rs C:\Users\nik0228\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.21\src\var.rs C:\Users\nik0228\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.21\src\private.rs D:\GitHub\ Desktop\Nexus\target-debug\release\build\thiserror/8bf6dd7c978d239f\out/private.rs
+
+D:\GitHub Desktop\Nexus\target-debug\release\build\thiserror/8e4b9774bc34e5f8\out\libthiserror-8e4b9774bc34e5f8.rmeta: C:\Users\nik0228\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.21\src\lib.rs C:\Users\nik0228\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.21\src\aserror.rs C:\Users\nik0228\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.21\src\display.rs C:\Users\nik0228\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.21\src\var.rs C:\Users\nik0228\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.21\src\private.rs D:\GitHub\ Desktop\Nexus\target-debug\release\build\thiserror/8bf6dd7c978d239f\out/private.rs
+
+C:\Users\nik0228\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.21\src\lib.rs:
+C:\Users\nik0228\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.21\src\aserror.rs:
+C:\Users\nik0228\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.21\src\display.rs:
+C:\Users\nik0228\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.21\src\var.rs:
+C:\Users\nik0228\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.21\src\private.rs:
+D:\GitHub\ Desktop\Nexus\target-debug\release\build\thiserror/8bf6dd7c978d239f\out/private.rs:
+
+# env-dep:OUT_DIR=D:\\GitHub Desktop\\Nexus\\target-debug\\release\\build\\thiserror/8bf6dd7c978d239f\\out
