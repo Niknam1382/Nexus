@@ -76,8 +76,8 @@ fn default_models_dir() -> PathBuf {
 #[serde(rename_all = "lowercase")]
 pub enum PinningAggressiveness {
     Conservative,
-    #[default]
     Balanced,
+    #[default]
     Aggressive,
 }
 

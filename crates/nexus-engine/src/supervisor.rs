@@ -486,6 +486,7 @@ async fn try_spawn(
         )));
     }
     let binary = resolve_binary(cfg.llama_server.as_deref())?;
+    tracing::info!(binary = %binary.display(), "resolved llama-server binary");
     let args = build_args(&LaunchRequest {
         model: &spec.model,
         plan: &spec.plan,
@@ -501,8 +502,15 @@ async fn try_spawn(
     let _ = nexus_core::paths::ensure_dir(&log_dir);
     let log_path = log_dir.join("engine.log");
 
+    tracing::info!(cmd = %format_args(&args), "about to spawn llama-server");
     let mut proc = EngineProcess::spawn(&binary, &args, port, Some(&log_path)).await?;
+    tracing::info!(
+        pid = proc.pid,
+        port = proc.port,
+        "llama-server spawned, waiting for /health"
+    );
     proc.wait_ready(STARTUP_TIMEOUT).await?;
+    tracing::info!(port = proc.port, "llama-server is healthy");
 
     if spec.plan.disk_streaming && cfg.prefetch_enabled {
         spawn_background_warm(

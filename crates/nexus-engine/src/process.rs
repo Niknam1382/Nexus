@@ -100,16 +100,19 @@ impl EngineProcess {
         port: u16,
         log_path: Option<&Path>,
     ) -> Result<Self> {
+        tracing::info!(binary = %binary.display(), "EngineProcess::spawn called");
         let mut cmd = build_command(binary);
         cmd.args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
+        tracing::info!("calling cmd.spawn()...");
         let mut child = cmd.spawn().map_err(|source| EngineError::Spawn {
             path: binary.to_path_buf(),
             source,
         })?;
+        tracing::info!(pid = child.id(), "cmd.spawn() succeeded");
         let pid = child.id().unwrap_or(0);
         let log: Arc<Mutex<VecDeque<String>>> =
             Arc::new(Mutex::new(VecDeque::with_capacity(LOG_RING)));
@@ -121,7 +124,7 @@ impl EngineProcess {
             spawn_log_reader(stderr, log.clone(), None);
         }
 
-        tracing::info!(pid, port, "llama-server spawned");
+        tracing::info!(pid = pid, port = port, "llama-server spawned");
         Ok(EngineProcess {
             child,
             pid,

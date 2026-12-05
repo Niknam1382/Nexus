@@ -644,7 +644,7 @@ pub fn plan(hw: &HardwareInfo, cat: &Catalog, req: &PlanRequest) -> Result<Plan>
         r
     };
 
-    let requested = req.ctx.min(model.native_ctx).max(1024);
+    let requested = req.ctx.min(model.native_ctx);
     if req.ctx > model.native_ctx {
         pre.push(Warning::new(
             WarningCode::ContextCapped,
