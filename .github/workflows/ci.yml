@@ -33,18 +33,7 @@ jobs:
       - name: Clippy
         run: |
           rustc --version
-          cargo clippy --workspace --all-targets -- -D warnings 2>&1 | tee /tmp/clippy.log
-          if [ ${PIPESTATUS[0]} -ne 0 ]; then
-            echo "::error::clippy failed — see log artifact"
-          fi
-
-      - name: Upload clippy log
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: clippy-log-${{ matrix.os }}
-          path: /tmp/clippy.log
-          retention-days: 7
+          cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Test
         run: cargo test --workspace
