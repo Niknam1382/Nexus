@@ -8,7 +8,7 @@ Status: Active
 
 ### 1. Complete documentation (DONE)
 
-All NEXUS_ENGINEERING_INITIATIVE artifacts (Sections 0-20) are written:
+All NEXUS_ENGINEERING_INITIATIVE artifacts (Sections 0-20) are written. Committed and pushed as `4ff0743`.
 - ✅ 00_EXECUTIVE_SUMMARY.md
 - ✅ 01_REPOSITORY_AUDIT.md
 - ✅ 02_DEFICIENCY_REGISTER.md
