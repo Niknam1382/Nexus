@@ -45,7 +45,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Validate catalog invariants
-        run: cargo test -p nexus-core catalog::
+        run: "cargo test -p nexus-core catalog::"
 
   frontend:
     name: Frontend typecheck + build
