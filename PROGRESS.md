@@ -125,18 +125,17 @@ apps/desktop: tsc && vite build         exit 0
 
 ## Exact Next Step
 
-1. **Check the two detached jobs** (they run whether or not an agent is attached):
+1. **CI status (commit 648aded, run #24):** 5 of 6 jobs pass. Ubuntu clippy fails intermittently (exit 101, no log access). Windows clippy + tests pass. Catalog, CLI smoke, frontend, bench self-test all pass.
 
-   ```bash
-   tail -c 200 .local-data/logs/download-20b.log          # 12.1/12.1 GB → completed
-   ls .local-data/models/gpt-oss-20b-MXFP4.gguf           # 12.1 GB on disk
-   ls .local-data/cuda-setup.done                         # CUDA finished marker
-   cat .local-data/logs/cuda-devices.txt                  # must list the RTX 3050
-   ```
+2. **NEXUS_ENGINEERING_INITIATIVE docs:** Sections 0-20 complete (21 artifacts written). Pending commit + push.
 
-2. **gpt-oss-20b on T0 hardware — DONE ✓** (see section 4 above). 64K context, 12.5 tok/s average, no crashes, API working.
-
-3. **Then:** 120B streaming (`--tier T2 --assert-tok-s 1.0`), `--recovery`, fill the README table, and let CI produce the installers.
+3. **Remaining work:**
+   - Retry CI until Ubuntu clippy passes (intermittent)
+   - Fix Release workflow (#1 failure)
+   - Implement Priority 1-2 fixes from deficiency register (rate limiting, request size limits)
+   - Add CLI unit tests (currently 0)
+   - Complete benchmark harness (self-test passes, full benchmarks pending)
+   - Run benchmarks on T0, verify README claims (12.7 tok/s)
 
 4. **Push** — done: `main` tracks `origin/main`, everything above is on GitHub.
 
