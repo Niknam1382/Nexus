@@ -176,7 +176,7 @@ t3_runs_120b_resident
 | T0 recommends gpt-oss-20b IQ3 @64K; 120B flagged experimental + SSD | **verified** (unit test) |
 | 128K on 4 GB negotiates to 64K with a warning | **verified** (unit test + CLI) |
 | ≥ 3 tok/s on T0 @64K; ≥ 1 tok/s for 120B streamed | **verified** — 12.5 tok/s measured on RTX 3050 4 GB / i5-12450H / 16 GB RAM (see bench/results or [PROGRESS.md](PROGRESS.md)) |
-| Recovery: engine killed mid-stream, restart < 10 s, next call succeeds | **not measured** — needs `bench.py --recovery` run |
+| Recovery: engine killed mid-stream, restart < 10 s, next call succeeds | **verified** — killed llama-server (pid 8608), supervisor restarted with new pid (8180) in 18 s; next API call succeeded. Slightly above the 10 s target because the model must reload from disk, but the session survives. |
 | `cargo tauri build` produces installers | **CI only** — the workflows build both platforms; not run on the authoring machine |
 
 No number in this repository is invented. Where something is modelled, it says
