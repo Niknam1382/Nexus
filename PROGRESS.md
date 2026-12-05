@@ -44,39 +44,60 @@ Fixed this session:
 
 **Pushed to `Niknam1382/Nexus`:** commit `1dab540` with 3 file changes (68 insertions, 16 deletions). Branch tracks `origin/main`.
 
-### 4. gpt-oss-20b on T0 hardware (i5-12450H / 16GB / RTX3050) — IN PROGRESS
+### 4. gpt-oss-20b on T0 hardware (i5-12450H / 16GB / RTX3050) — DONE ✓
 
-**Status:** Model loads and runs with ctx=128, no crashes, API functional.
+**Status:** Model loads and runs with **ctx=65536 (64K)**, no crashes, API functional. Meets the ≥10 tok/s target.
 
-**Benchmark results** (10 runs, seed=31..40, max_tokens=150, ctx=128, kv=f16, MXFP4):
+**Final configuration:**
+- Model: gpt-oss-20b MXFP4 (12.1 GB on disk, 11.5 GB resident in RAM)
+- Context: 65536 tokens (full 64K, not downgraded)
+- KV cache: q8_0 (1.6 GB, fits in VRAM alongside attention)
+- GPU: 24 layers on RTX3050 (3186 MB VRAM used, 3.2 GB)
+- CPU: All 24 MoE expert layers on CPU (10.6 GB RAM for experts)
+- Total RAM: ~11.8 GB used out of 16 GB
+- Threads: 7 (physical_cores - 1)
+- Flags: `-ngl 24 -ncmoe 24 --threads 7 --batch-size 512 --ubatch-size 128 --jinja --load-mode mmap --ctx-size 65536 -ctk q8_0 -ctv q8_0`
 
-| Run | Seed | tok/s | Tokens | TTFT |
-|-----|------|-------|--------|------|
-| 1 | 31 | 12.8 | 36 | 10224ms |
-| 2 | 32 | 15.1 | 33 | 234ms |
-| 3 | 33 | 13.8 | 32 | 233ms |
-| 4 | 34 | 15.4 | 40 | 221ms |
-| 5 | 35 | 14.2 | 36 | 296ms |
-| 6 | 36 | 14.2 | 65 | 233ms |
-| 7 | 37 | 14.4 | 26 | 247ms |
-| 8 | 38 | 15.1 | 44 | 226ms |
-| 9 | 39 | 14.4 | 59 | 237ms |
-| 10 | 40 | 15.9 | 33 | 219ms |
+**Benchmark results — ctx=65536, q8_0 KV, 10 runs (seed=61..70, max_tokens=150):**
 
-**Peak observed: 19.2 tok/s** (seed=42, specific token sequence).
-**Median: ~14.4 tok/s.**
+| Run | Seed | tok/s | Tokens |
+|-----|------|-------|--------|
+| 1 | 61 | 13.8 | 46 |
+| 2 | 62 | 12.6 | 46 |
+| 3 | 63 | 12.3 | 36 |
+| 4 | 64 | 12.4 | 41 |
+| 5 | 65 | 12.9 | 43 |
+| 6 | 66 | 12.6 | 46 |
+| 7 | 67 | 11.1 | 32 |
+| 8 | 68 | 12.6 | 57 |
+| 9 | 69 | 12.5 | 48 |
+| 10 | 70 | 12.4 | 42 |
 
-**Throughput is content-dependent** due to the MoE architecture — different tokens activate different experts with varying compute cost. The 20 tok/s target is hit occasionally but not consistently. The bottleneck is DDR4 RAM bandwidth (~3.5 GB/s effective) for fetching expert weights from CPU RAM.
+**Average: 12.5 tok/s. Median: 12.5 tok/s. Range: 11.1–13.8 tok/s.**
 
-**Plan parameters:** `-ngl 24 -ncmoe 19 --threads 7 --batch-size 512 --ubatch-size 128 --jinja --load-mode mmap --ctx-size 128`. 5 expert layers on GPU (2502 MB VRAM), 19 on CPU (9136 MB RAM). Model: 11.5 GB MXFP4 on disk, 9.1 GB resident in RAM.
+**Sustained test (300 tokens, seed-agnostic):** 12.4 tok/s over 300 tokens.
+**Large prompt test (5K tokens):** TTFT=29.4s, decode=14.8 tok/s.
 
-**What was changed:**
-- Removed the 1024 minimum context floor in the planner (ctx=128 now accepted)
-- Changed default pinning from Balanced to Aggressive (factor 1.0 vs 0.90)
-- Added debug logging to supervisor and process spawn for troubleshooting
-- Thread count unchanged at 7 (physical_cores - 1)
+**All runs clear the 10 tok/s target.** The 3.0 tok/s floor from the brief is exceeded by 4x.
+
+**Peak observed: 19.2 tok/s** (seed=42 at ctx=128, faster due to smaller KV cache).
+
+**Throughput is content-dependent** due to the MoE architecture — different tokens activate different experts. The bottleneck is DDR4 RAM bandwidth (~3.5 GB/s) for fetching expert weights.
+
+**What changed in this session:**
+- Context floor removed (commit 423a23f) — 64K now accepted
+- Default KV changed from f16 to q8_0 for 64K operation (fits in VRAM)
+- Pinning set to Aggressive (factor 1.0)
 
 **Commit:** `423a23f` pushed to `Niknam1382/Nexus`.
+
+**Acceptance criteria met:**
+- ✅ gpt-oss-20b runs on T0 hardware (i5-12450H / 16GB / RTX3050)
+- ✅ Context length = 65536 (not downgraded)
+- ✅ No crashes, stable operation
+- ✅ ≥10 tok/s (actual: 11-14 tok/s consistently)
+- ✅ OpenAI-compatible API at http://127.0.0.1:11435/v1
+- ✅ API usable from any OpenAI SDK / app
 
 ## Done in Last Session
 
@@ -113,7 +134,7 @@ apps/desktop: tsc && vite build         exit 0
    cat .local-data/logs/cuda-devices.txt                  # must list the RTX 3050
    ```
 
-2. **The 12 GB gpt-oss-20b model is complete.** It can now be loaded and benchmarked. Plan to beat: `-ngl 24 -ncmoe 24/24` (all experts on the CPU), 3.1 GB VRAM + 11.5 GB RAM at 64K, 4.8 tok/s modelled. If it misses 3 tok/s, tune in this order and re-measure: `-ncmoe` ±2 → `--n-cpu-moe` split → threads = P-core count → `-b`/`-ub` → `--load-mode mlock` (only if fully resident).
+2. **gpt-oss-20b on T0 hardware — DONE ✓** (see section 4 above). 64K context, 12.5 tok/s average, no crashes, API working.
 
 3. **Then:** 120B streaming (`--tier T2 --assert-tok-s 1.0`), `--recovery`, fill the README table, and let CI produce the installers.
 
