@@ -41,3 +41,7 @@ Thumbs.db
 
 # local runtime data (models, logs, sessions) used for acceptance runs
 .local-data/
+
+# staged backend binary (build artifact, not source)
+apps/desktop/src-tauri/binaries/nexus.exe
+apps/desktop/src-tauri/binaries/nexus

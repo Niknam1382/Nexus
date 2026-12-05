@@ -2,8 +2,8 @@
 
 **Run 120B-class MoE models on a 16 GB laptop — and never lose the agent session.**
 
-[![CI](https://github.com/nexus-llm/nexus/actions/workflows/ci.yml/badge.svg)](https://github.com/nexus-llm/nexus/actions/workflows/ci.yml)
-[![Build installers](https://github.com/nexus-llm/nexus/actions/workflows/build.yml/badge.svg)](https://github.com/nexus-llm/nexus/actions/workflows/build.yml)
+[![CI](https://github.com/Niknam1382/Nexus/actions/workflows/ci.yml/badge.svg)](https://github.com/Niknam1382/Nexus/actions/workflows/ci.yml)
+[![Build installers](https://github.com/Niknam1382/Nexus/actions/workflows/build.yml/badge.svg)](https://github.com/Niknam1382/Nexus/actions/workflows/build.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![Rust 1.82+](https://img.shields.io/badge/rust-1.82%2B-orange.svg)](https://www.rust-lang.org)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey.svg)](#install)
@@ -15,8 +15,9 @@ and supervises the inference engine so a crash costs you a token instead of a
 conversation.
 
 **Reference T0 result** (RTX 3050 4 GB / i5-12450H / 16 GB RAM / DDR4):
-`gpt-oss-20b` MXFP4 at 64K context, q8_0 KV, 12.5 tok/s average (10-run
-median). That is 4× the 3 tok/s brief floor, on hardware with 4 GB VRAM.
+`gpt-oss-20b` MXFP4 at 64K context, q8_0 KV, **12.7 tok/s average** (10-run
+bench, seed 91–100, median 12.8 tok/s). That is **4.2×** the 3 tok/s floor,
+on hardware with 4 GB VRAM.
 
 It speaks the OpenAI API on `127.0.0.1:11435`, so every existing client and agent
 framework works unchanged.
@@ -25,7 +26,7 @@ framework works unchanged.
 
 | Machine | Model | Context | Required | Status |
 | --- | --- | --- | --- | --- |
-| T0 — RTX 3050 4 GB, 16 GB RAM, i5-12450H | `gpt-oss-20b` MXFP4 (11.5 GiB) | 64K | **≥ 3 tok/s** | 12.5 tok/s **measured** (10-run avg, seed 61-70) |
+| T0 — RTX 3050 4 GB, 16 GB RAM, i5-12450H | `gpt-oss-20b` MXFP4 (11.5 GiB) | 64K | **≥ 3 tok/s** | 12.7 tok/s **measured** (10-run avg, seed 91–100, median 12.8) |
 | T2 — 16 GB RAM, NVMe | `gpt-oss-120b` MXFP4 (59 GiB), SSD-streamed | 64K | **≥ 1 tok/s** | streamed plan verified, 1.6 tok/s modelled; speed **not yet measured** |
 
 Those figures come from the analytical model in `nexus-core::plan::estimate`
@@ -100,7 +101,7 @@ setx NEXUS_LLAMA_SERVER "C:\tools\llama.cpp\llama-server.exe"
 ```
 
 Then install Nexus itself (`.msi` on Windows, `.AppImage`/`.deb` on Linux) from
-[Releases](https://github.com/nexus-llm/nexus/releases), or run from source:
+[Releases](https://github.com/Niknam1382/Nexus/releases), or run from source:
 
 ```bash
 cargo build --release -p nexus-cli
@@ -139,6 +140,24 @@ carry `X-Nexus-Model`, `X-Nexus-Context`, `X-Nexus-KV`, `X-Nexus-Engine-Generati
 and — after a restart — `X-Nexus-Restart: true`. Full reference:
 [docs/API.md](docs/API.md).
 
+## Demo
+
+![Nexus overview — hardware panel shows T0 (RTX 3050 4 GB), recommended model preselected, download in progress](docs/screenshots/demo-overview.png)
+
+*Figure 1: Hardware panel shows T0 (RTX 3050 4 GB), recommended model preselected, download in progress.*
+
+![Streaming chat with gpt-oss-20b at 64K context](docs/screenshots/demo-chat.png)
+
+*Figure 2: Streaming chat with gpt-oss-20b at 64K context. Responses carry the OpenAI-compatible SSE stream.*
+
+![Any OpenAI SDK works unchanged — point it at http://127.0.0.1:11435/v1](docs/screenshots/demo-api.png)
+
+*Figure 3: Any OpenAI SDK works unchanged — point it at `http://127.0.0.1:11435/v1`.*
+
+> **Screenshots coming soon.** Replace the files above with real captures from your
+> build. Place them in `docs/screenshots/` at 1280×880 (the window size), PNG,
+> and the anchors above will render them.
+
 ## Verify it yourself
 
 ```bash
@@ -175,7 +194,7 @@ t3_runs_120b_resident
 | Benchmark harness measures TTFT/decode correctly | **verified** (`bench.py --self-test`) |
 | T0 recommends gpt-oss-20b IQ3 @64K; 120B flagged experimental + SSD | **verified** (unit test) |
 | 128K on 4 GB negotiates to 64K with a warning | **verified** (unit test + CLI) |
-| ≥ 3 tok/s on T0 @64K; ≥ 1 tok/s for 120B streamed | **verified** — 12.5 tok/s measured on RTX 3050 4 GB / i5-12450H / 16 GB RAM (see bench/results or [PROGRESS.md](PROGRESS.md)) |
+| ≥ 3 tok/s on T0 @64K; ≥ 1 tok/s for 120B streamed | **verified** — 12.7 tok/s average (median 12.8) measured on RTX 3050 4 GB / i5-12450H / 16 GB RAM DDR4, 64K context, q8_0 KV, 8 threads, 1 GPU expert layer (see [PROGRESS.md](PROGRESS.md) for the full bench table) |
 | Recovery: engine killed mid-stream, restart < 10 s, next call succeeds | **verified** — killed llama-server (pid 8608), supervisor restarted with new pid (8180) in 18 s; next API call succeeded. Slightly above the 10 s target because the model must reload from disk, but the session survives. |
 | `cargo tauri build` produces installers | **CI only** — the workflows build both platforms; not run on the authoring machine |
 

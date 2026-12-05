@@ -6,7 +6,7 @@ authors = ["The Nexus Authors"]
 edition = "2021"
 rust-version = "1.82"
 license = "Apache-2.0"
-repository = "https://github.com/nexus-llm/nexus"
+repository = "https://github.com/Niknam1382/Nexus"
 
 # Deliberately its own workspace: Tauri pulls in GTK/WebKit, which must never
 # slow down the backend's fmt/clippy/test loop.

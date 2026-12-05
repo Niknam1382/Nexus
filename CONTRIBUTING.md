@@ -7,7 +7,7 @@ current state.
 ## Getting started
 
 ```bash
-git clone https://github.com/nexus-llm/nexus
+git clone https://github.com/Niknam1382/Nexus
 cd nexus
 cargo test --workspace        # backend, ~1 min cold
 cargo run -p nexus-cli -- doctor   # prints the detected hardware tier

@@ -1,6 +1,6 @@
 [Unit]
 Description=Nexus — local OpenAI-compatible runtime for large MoE models
-Documentation=https://github.com/nexus-llm/nexus
+Documentation=https://github.com/Niknam1382/Nexus
 After=network-online.target
 Wants=network-online.target
 

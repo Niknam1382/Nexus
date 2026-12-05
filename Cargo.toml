@@ -17,7 +17,7 @@ edition = "2021"
 rust-version = "1.82"
 license = "Apache-2.0"
 authors = ["The Nexus Authors"]
-repository = "https://github.com/nexus-llm/nexus"
+repository = "https://github.com/Niknam1382/Nexus"
 
 [workspace.dependencies]
 nexus-core = { path = "crates/nexus-core" }
