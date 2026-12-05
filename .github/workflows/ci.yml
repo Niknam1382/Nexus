@@ -94,5 +94,5 @@ jobs:
       - name: Plan for the reference laptop
         run: |
           ./target/release/nexus doctor --json > doctor.json
-          ./target/release/nexus plan --model gpt-oss-20b --ctx 65536 --simulate-t0
+          ./target/release/nexus plan gpt-oss-20b --ctx 65536 --simulate-t0
           cat doctor.json
