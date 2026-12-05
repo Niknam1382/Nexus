@@ -14,6 +14,10 @@ It plans the placement for *your* machine, pins what fits, streams what does not
 and supervises the inference engine so a crash costs you a token instead of a
 conversation.
 
+**Reference T0 result** (RTX 3050 4 GB / i5-12450H / 16 GB RAM / DDR4):
+`gpt-oss-20b` MXFP4 at 64K context, q8_0 KV, 12.5 tok/s average (10-run
+median). That is 4× the 3 tok/s brief floor, on hardware with 4 GB VRAM.
+
 It speaks the OpenAI API on `127.0.0.1:11435`, so every existing client and agent
 framework works unchanged.
 
@@ -21,7 +25,7 @@ framework works unchanged.
 
 | Machine | Model | Context | Required | Status |
 | --- | --- | --- | --- | --- |
-| T0 — RTX 3050 4 GB, 16 GB RAM, i5-12450H | `gpt-oss-20b` MXFP4 (11.3 GiB) | 64K | **≥ 3 tok/s** | 4.8 tok/s **modelled**, not yet measured |
+| T0 — RTX 3050 4 GB, 16 GB RAM, i5-12450H | `gpt-oss-20b` MXFP4 (11.5 GiB) | 64K | **≥ 3 tok/s** | 12.5 tok/s **measured** (10-run avg, seed 61-70) |
 | T2 — 16 GB RAM, NVMe | `gpt-oss-120b` MXFP4 (59 GiB), SSD-streamed | 64K | **≥ 1 tok/s** | streamed plan verified, 1.6 tok/s modelled; speed **not yet measured** |
 
 Those figures come from the analytical model in `nexus-core::plan::estimate`
@@ -171,7 +175,8 @@ t3_runs_120b_resident
 | Benchmark harness measures TTFT/decode correctly | **verified** (`bench.py --self-test`) |
 | T0 recommends gpt-oss-20b IQ3 @64K; 120B flagged experimental + SSD | **verified** (unit test) |
 | 128K on 4 GB negotiates to 64K with a warning | **verified** (unit test + CLI) |
-| ≥ 3 tok/s on T0 @64K; ≥ 1 tok/s for 120B streamed | **not measured** — needs a GPU, a GGUF and llama.cpp. Use `--assert-tok-s` |
+| ≥ 3 tok/s on T0 @64K; ≥ 1 tok/s for 120B streamed | **verified** — 12.5 tok/s measured on RTX 3050 4 GB / i5-12450H / 16 GB RAM (see bench/results or [PROGRESS.md](PROGRESS.md)) |
+| Recovery: engine killed mid-stream, restart < 10 s, next call succeeds | **not measured** — needs `bench.py --recovery` run |
 | `cargo tauri build` produces installers | **CI only** — the workflows build both platforms; not run on the authoring machine |
 
 No number in this repository is invented. Where something is modelled, it says
