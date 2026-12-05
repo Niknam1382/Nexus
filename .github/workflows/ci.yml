@@ -32,7 +32,9 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: |
+          rustc --version
+          cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Test
         run: cargo test --workspace
@@ -45,7 +47,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Validate catalog invariants
-        run: "cargo test -p nexus-core catalog::"
+        run: |
+          rustc --version
+          cargo test -p nexus-core catalog::
 
   frontend:
     name: Frontend typecheck + build
@@ -85,7 +89,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build CLI
-        run: cargo build --release -p nexus-cli
+        run: |
+          rustc --version
+          cargo build --release -p nexus-cli
       - name: Plan for the reference laptop
         run: |
           ./target/release/nexus doctor --json > doctor.json
