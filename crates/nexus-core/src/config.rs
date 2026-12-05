@@ -140,7 +140,7 @@ pub struct NexusConfig {
     pub speculative: bool,
     /// 0 = let Nexus choose from physical P-cores.
     pub threads: usize,
-    pub pinning: PinningAggressiveness,
+    pub pinning: PinningAggressiveness, // default Aggressive matches PlanRequest when unconfigured
 
     /// RAM kept for the OS + other apps when budgeting.
     pub reserve_os_mb: u64,

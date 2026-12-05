@@ -717,7 +717,6 @@ dependencies = [
  "nexus-download",
  "nexus-engine",
  "reqwest",
- "serde",
  "serde_json",
  "tokio",
  "tracing",

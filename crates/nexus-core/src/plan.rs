@@ -131,7 +131,7 @@ impl Default for PlanRequest {
             ctx: 65_536,
             kv: KvType::Q8_0,
             speculative: false,
-            pinning: PinningAggressiveness::Balanced,
+            pinning: PinningAggressiveness::Aggressive,
             reserve_os_mb: 3_072,
             vram_reserve_mb: 320,
         }
