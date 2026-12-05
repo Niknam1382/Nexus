@@ -52,12 +52,12 @@ jobs:
 
       - name: Run the test suite before shipping
         run: |
-          cargo test --workspace 2>&1 | tee /tmp/test-output.log
+          cargo test --workspace 2>&1 | tee test-output.log
           if [ ${PIPESTATUS[0]} -ne 0 ]; then
             echo "::error::Tests failed"
             exit 1
           fi
-          echo "Test output saved to /tmp/test-output.log"
+          echo "Test output saved to test-output.log"
 
       - name: Build the nexus backend
         run: cargo build --release -p nexus-cli
