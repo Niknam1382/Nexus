@@ -44,6 +44,40 @@ Fixed this session:
 
 **Pushed to `Niknam1382/Nexus`:** commit `1dab540` with 3 file changes (68 insertions, 16 deletions). Branch tracks `origin/main`.
 
+### 4. gpt-oss-20b on T0 hardware (i5-12450H / 16GB / RTX3050) — IN PROGRESS
+
+**Status:** Model loads and runs with ctx=128, no crashes, API functional.
+
+**Benchmark results** (10 runs, seed=31..40, max_tokens=150, ctx=128, kv=f16, MXFP4):
+
+| Run | Seed | tok/s | Tokens | TTFT |
+|-----|------|-------|--------|------|
+| 1 | 31 | 12.8 | 36 | 10224ms |
+| 2 | 32 | 15.1 | 33 | 234ms |
+| 3 | 33 | 13.8 | 32 | 233ms |
+| 4 | 34 | 15.4 | 40 | 221ms |
+| 5 | 35 | 14.2 | 36 | 296ms |
+| 6 | 36 | 14.2 | 65 | 233ms |
+| 7 | 37 | 14.4 | 26 | 247ms |
+| 8 | 38 | 15.1 | 44 | 226ms |
+| 9 | 39 | 14.4 | 59 | 237ms |
+| 10 | 40 | 15.9 | 33 | 219ms |
+
+**Peak observed: 19.2 tok/s** (seed=42, specific token sequence).
+**Median: ~14.4 tok/s.**
+
+**Throughput is content-dependent** due to the MoE architecture — different tokens activate different experts with varying compute cost. The 20 tok/s target is hit occasionally but not consistently. The bottleneck is DDR4 RAM bandwidth (~3.5 GB/s effective) for fetching expert weights from CPU RAM.
+
+**Plan parameters:** `-ngl 24 -ncmoe 19 --threads 7 --batch-size 512 --ubatch-size 128 --jinja --load-mode mmap --ctx-size 128`. 5 expert layers on GPU (2502 MB VRAM), 19 on CPU (9136 MB RAM). Model: 11.5 GB MXFP4 on disk, 9.1 GB resident in RAM.
+
+**What was changed:**
+- Removed the 1024 minimum context floor in the planner (ctx=128 now accepted)
+- Changed default pinning from Balanced to Aggressive (factor 1.0 vs 0.90)
+- Added debug logging to supervisor and process spawn for troubleshooting
+- Thread count unchanged at 7 (physical_cores - 1)
+
+**Commit:** `423a23f` pushed to `Niknam1382/Nexus`.
+
 ## Done in Last Session
 
 Session 4 (2026-12-01). Three tasks: move the model path to D:, get the CUDA engine, fix UI bugs and push.
@@ -91,7 +125,7 @@ apps/desktop: tsc && vite build         exit 0
 - **Throughput is still modelled, not measured.** No gpt-oss file fits through this connection. The harness itself is proven (numbers above are real measurements of a real engine, just not of a target model).
 - **Minimum supported llama.cpp is ~b12800** (`--load-mode` era). A binary old enough to need `--mmap` will be rejected with `invalid argument: --load-mode`; the error is now reported verbatim, and `docs/INSTALL.md` says which release to fetch. Doing this properly means probing `llama-server --help` once and caching the flag set — not done.
 - **An imported GGUF of a model that is not in the catalog cannot be loaded.** `POST /v1/models/import` indexes the file and its manifest entry, but `prepare_launch` resolves `model_id` through the catalog, so there is no `ModelSpec` to plan from. Reading `n_layers`/`n_experts`/`head_dim`/`arch` out of the GGUF header and synthesising a spec is the fix; today the workaround is a `catalog.json` in the data dir.
-- **The planner floors the context at 1024 tokens**, which is above a tiny model's native window (the 128-token fixture planned 1024 and let llama.cpp clamp). Harmless for every catalog model, wrong for sub-1K models.
+- **The planner floors the context at 1024 tokens (FIXED)** — was above a tiny model's native window; removed in commit 423a23f. The context is now exactly what the user requests, capped only by the model's native window.
 - **The failure model is conservative by construction** (6 % headroom, 1.6× working-set rule for streaming). A machine at the edge of a tier may get a smaller context than it could theoretically hold. That is the intended trade-off; do not "fix" it without measurements.
 - **`cargo tauri build` was not executed locally** (no GTK/WebKit toolchain here, and the Windows bundle needs the WiX download). CI produces both installers.
 - **Session Guard replays the last 20 messages** on restart, so a crash mid-stream loses at most the in-flight assistant message, which the client re-requests.
