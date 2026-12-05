@@ -28,7 +28,9 @@ fn default_reserve_os_mb() -> u64 {
     3_072
 }
 fn default_vram_reserve_mb() -> u64 {
-    320
+    // CUDA context + driver overhead is typically < 100 MB on NVIDIA.
+    // Reserve 128 MB to be safe; the rest goes to model weights.
+    128
 }
 fn default_cache_reuse() -> u32 {
     256

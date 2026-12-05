@@ -124,7 +124,15 @@ fn thread_count(req: &LaunchRequest<'_>) -> usize {
         // Every expert is on the CPU: use all physical cores.
         base.max(2).min(req.hw.physical_cores.max(2))
     } else {
-        base.max(2)
+        // Hybrid Intel CPUs: use P-cores + some E-cores for expert compute.
+        // The i5-12450H has 4 P-cores + 4 E-cores. Use 6 threads to balance
+        // cache locality (P-cores) with parallel expert compute (E-cores).
+        let hw_threads = base.max(2);
+        if req.model.is_moe() && req.plan.n_cpu_moe > 0 {
+            (hw_threads + 1).min(req.hw.logical_cores.max(2))
+        } else {
+            hw_threads
+        }
     }
 }
 

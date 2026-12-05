@@ -371,9 +371,11 @@ fn try_place(
         let gpu_head = non_expert + kv + overhead;
         if fits(gpu_head, gpu_budget) {
             // Attention + KV fit: spend what is left on whole expert layers.
-            let free = (gpu_budget as f64 - gpu_head as f64 * SAFETY).max(0.0);
+            // SAFETY was already applied in the `fits()` check above for gpu_head;
+            // here we apply it to the expert portion only so we do not double-count.
+            let free = (gpu_budget as f64 - gpu_head as f64).max(0.0);
             let layer_bytes = expert_bytes as f64 / model.n_moe_layers as f64;
-            let wanted = free * req.pinning.factor();
+            let wanted = free * req.pinning.factor() / SAFETY;
             let pinned = if layer_bytes > 0.5 {
                 (wanted / layer_bytes).floor() as u32
             } else {
